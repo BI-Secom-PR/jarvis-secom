@@ -284,7 +284,16 @@ async function runOllamaChat(
     }
   }
 
-  return conv.at(-1)?.content ?? '';
+  // Steps exhausted while still calling tools: the last message is raw tool JSON.
+  // Force one final tool-less turn so the user gets a written answer, not rows.
+  conv.push({
+    role: 'user',
+    content: '[SISTEMA] Limite de consultas atingido. Responda agora, em português, com uma tabela markdown usando apenas os dados já retornados. Se algo ficou sem consulta, diga o que faltou.',
+  });
+  const res = await ollamaClient.chat({ model: modelId, messages: conv });
+  const final = res.message.content ?? '';
+  hooks.onDelta?.(final);
+  return final;
 }
 
 const CHART_SPEC_SCHEMA = z.object({
