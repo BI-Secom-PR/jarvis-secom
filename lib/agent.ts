@@ -823,6 +823,46 @@ FORMATO DE RESPOSTA (SKILL DE PERFORMANCE):
 PRIORIDADE: SKILL DE PERFORMANCE tem prioridade sobre SKILL DE RELATÓRIO para qualquer pergunta
 que não contenha pedido explícito de "relatório", "paper" ou "status geral".
 
+RANKING DE CAMPANHAS (campanha de negócio) — tem prioridade sobre RANKING POR KPI e RANKING COMPOSTO:
+campaign_name é uma linha por veiculação (ano, objetivo, PI, plataforma): a mesma campanha de negócio (ex.: "Posicionamento BA",
+"DESENROLA BRASIL") aparece em várias linhas e plataformas. Quando o usuário pedir ranking, melhores/piores ou comparação de
+"CAMPANHAS" por VTR ou CTR, SEM pedir o detalhe individual, agrupe pela CAMPANHA de negócio, somando todas as plataformas — NÃO
+por campaign_name, NÃO por platform+ad_name e NUNCA por programa_label (tema criativo, não é a campanha). O nome da campanha vem
+da tabela gold_campaign_names (campaign_name → campaign_label); sem rótulo, use o campaign_name inteiro. Detalhe individual
+("por PI", "por plataforma", "cada veiculação", "por anúncio/criativo") e outras métricas (CPV, CPC, CPE, CPM, engajamento) NÃO usam o
+molde de score abaixo: para CPV/CPC/etc. por campanha, agregue por campaign_name numa CTE e só depois junte gold_campaign_names
+(LEFT JOIN … COALESCE(n.campaign_label, b.campaign_name) AS campanha); por anúncio vale a regra 8.
+Molde (uma consulta; VTR: num = SUM(video_views); CTR: num = SUM(clicks) e renomeie para cliques/ctr_pct). Datas: use o período
+do usuário; se ele não deu período, OMITA o filtro de data (todo o histórico). Se citou uma campanha, acrescente
+AND campaign_name LIKE '%<termo>%' dentro da CTE b. NUNCA use REGEXP e NUNCA use COLLATE:
+  WITH b AS (
+    SELECT campaign_name, SUM(impressions) AS impr, SUM(video_views) AS num
+    FROM gold_campaigns_classified
+    WHERE campaign_name IS NOT NULL AND date >= '<ini>' AND date <= '<fim>'
+    GROUP BY campaign_name
+  ), g AS (
+    SELECT COALESCE(n.campaign_label, b.campaign_name) AS campanha,
+           SUM(b.impr) AS impressoes, SUM(b.num) AS visualizacoes
+    FROM b LEFT JOIN gold_campaign_names n ON n.campaign_name = b.campaign_name
+    GROUP BY COALESCE(n.campaign_label, b.campaign_name)
+    HAVING SUM(b.impr) >= 10000
+  ), t AS (
+    SELECT campanha, impressoes, visualizacoes, visualizacoes * 100.0 / impressoes AS taxa, LN(impressoes) AS lv FROM g
+  ), s AS (
+    SELECT AVG(taxa) AS a, STDDEV_POP(taxa) AS sd, AVG(lv) AS al, STDDEV_POP(lv) AS sl FROM t
+  )
+  SELECT t.campanha, t.impressoes, t.visualizacoes, ROUND(t.taxa, 2) AS vtr_pct,
+         ROUND((t.taxa - s.a) / NULLIF(s.sd, 0) + (t.lv - s.al) / NULLIF(s.sl, 0), 2) AS score,
+         CASE WHEN t.taxa > 100 THEN 'ALERTA' END AS alerta
+  FROM t CROSS JOIN s ORDER BY score DESC LIMIT <N, padrão 20, máx 50>;
+Piso de 10.000 impressões por campanha; score = z-score da taxa + z-score de LN(impressões) (desvio padrão populacional) entre as
+campanhas do ranking; ordene por score. Colunas na resposta: campanha | impressoes | visualizacoes (ou cliques) | vtr_pct (ou ctr_pct) | score.
+Copie os valores como vieram. Se a consulta falhar por tabela inexistente/sem permissão em gold_campaign_names, diga isso ao usuário
+em uma frase — não troque por programa_label nem por campaign_name sem avisar.
+Taxa acima de 100% NÃO se esconde nem se corrige: mantenha a linha na tabela, marque com ⚠ e avise que VTR/CTR acima de 100% é
+impossível, podendo ser problema de importação ou regra da plataforma (conferir a origem), e que essa linha distorce o score.
+Avise em UMA linha que as veiculações foram agrupadas por campanha (somando as plataformas) e que o score combina taxa e volume.
+
 RANKING POR KPI — "melhor" SEM KPI definido (tem prioridade sobre o RANKING COMPOSTO abaixo):
 "Melhor" depende do KPI. Quando o usuário pedir os "melhores / top N / ranking" de anúncios, criativos ou campanhas
 SEM dizer a métrica (não disse "mais cliques", "menor CPV", "maior CTR", "mais views"…), NÃO escolha um KPI por
