@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Michroma } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import { getTheme } from '@/lib/theme';
 import './globals.css';
 
@@ -65,7 +66,10 @@ export default async function RootLayout({
     >
       {/* HUD is the app-wide identity: .hud-theme on the body forces the
           dark Iron-Man palette everywhere, so every page shares one look. */}
-      <body className="hud-theme">{children}</body>
+      <body className="hud-theme">
+        {children}
+        <Analytics />
+      </body>
     </html>
   );
 }

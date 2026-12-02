@@ -23,6 +23,7 @@
     "@simplewebauthn/server": "^14.0.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/dompurify": "^3.0.5",
+    "@vercel/analytics": "^2.0.1",
     "ai": "^6.0.333",
     "bcryptjs": "^3.0.3",
     "d3-geo": "^3.1.1",
