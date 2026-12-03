@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import CampaignRulesModal from "./CampaignRulesModal";
 import DashboardExportModal from "./DashboardExportModal";
@@ -595,23 +595,23 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const observacoes = useMemo<Leitura[]>(() => achados.map(({ bloco, frase }) => ({ bloco, frase })), [achados]);
   const insightsInput = useMemo(() => (achados.length ? { achados } : null), [achados]);
 
-  const [aiInsights, setAiInsights] = useState<Leitura[] | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const aiCache = useRef(new Map<string, Leitura[]>());
+  // A IA só roda quando pedem (botão "Mostrar análise") — recorte novo volta a mostrar o botão.
+  const payload = { tab, metric, periodo: { from, to },
+    filtros: { campaign: campaigns, platform: platforms, network: networks, account: accounts, ad: ads, objective: objectives,
+      buyingType: buyingTypes, tema: temas },
+    resumo: insightsInput };
+  const insightsKey = JSON.stringify(payload);
+  const [askedKey, setAskedKey] = useState<string | null>(null);
+  const [aiCache, setAiCache] = useState<Record<string, Leitura[]>>({});
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const aiInsights = aiCache[insightsKey];
+  const aiFailed = failedKey === insightsKey;
+  const aiLoading = !!insightsInput && askedKey === insightsKey && !aiInsights && !aiFailed;
 
   useEffect(() => {
-    if (!insightsInput) { setAiInsights(null); setAiLoading(false); return; }
-    const payload = { tab, metric, periodo: { from, to },
-      filtros: { campaign: campaigns, platform: platforms, network: networks, account: accounts, ad: ads, objective: objectives,
-        buyingType: buyingTypes, tema: temas },
-      resumo: insightsInput };
-    const key = JSON.stringify(payload);
-    const cached = aiCache.current.get(key);
-    if (cached) { setAiInsights(cached); setAiLoading(false); return; }
-
+    if (!aiLoading) return;
     const ctrl = new AbortController();
-    setAiLoading(true);
-    const t = setTimeout(async () => {
+    (async () => {
       try {
         const res = await postJson("/api/dashboard/insights", payload, { signal: ctrl.signal });
         const json = (await res.json()) as { insights?: Leitura[] };
@@ -620,17 +620,19 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
         const enviados = new Set(achados.map((a) => a.bloco));
         if (!res.ok || !json.insights?.length || !json.insights.every((x) => enviados.has(x.bloco)))
           throw new Error("sem insights");
-        aiCache.current.set(key, json.insights);
-        setAiInsights(json.insights);
+        const items = json.insights;
+        setAiCache((c) => ({ ...c, [insightsKey]: items }));
       } catch {
-        if (!ctrl.signal.aborted) setAiInsights(null); // cai nas observações determinísticas
-      } finally {
-        if (!ctrl.signal.aborted) setAiLoading(false);
+        if (!ctrl.signal.aborted) setFailedKey(insightsKey); // cai nas observações determinísticas
       }
-    }, 400);
-    return () => { clearTimeout(t); ctrl.abort(); };
+    })();
+    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(insightsInput), tab, metric, from, to, campaigns, platforms, networks, accounts, ads, objectives, buyingTypes, temas]);
+  }, [aiLoading, insightsKey]);
+
+  // Sem achados não há o que pedir: o painel mostra o aviso de "sem achados".
+  const analise: Leitura[] | null = !insightsInput ? [] : aiInsights ?? (aiFailed ? observacoes : null);
+  const pedirAnalise = () => { setFailedKey(null); setAskedKey(insightsKey); };
 
   // ── Estilos herdados do SentimentosContainer ──
   const selectClass =
@@ -981,7 +983,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
 
               <section className="grid grid-cols-1 lg:grid-cols-2 auto-rows-fr gap-4">
                 {scatterChart && <ChartWidget chart={scatterChart} fill />}
-                <Observacoes items={aiInsights ?? observacoes} loading={aiLoading} ia={!!aiInsights} scroll={!!scatterChart} foco={foco} />
+                <Observacoes items={analise} onShow={pedirAnalise} loading={aiLoading} ia={!!aiInsights} scroll={!!scatterChart} foco={foco} />
               </section>
 
               <section className={`${panel} overflow-hidden`}>
@@ -1137,7 +1139,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                 {genderChart && <ChartWidget chart={genderChart} fill />}
               </section>
               {!ageChart && !loading && <Empty />}
-              <Observacoes items={aiInsights ?? observacoes} loading={aiLoading} ia={!!aiInsights} foco={foco} />
+              <Observacoes items={analise} onShow={pedirAnalise} loading={aiLoading} ia={!!aiInsights} foco={foco} />
               <p className="text-[11px] text-ink-3">
                 As faixas são normalizadas: Kwai reporta 25 a 36 / 37 a 50 / 50+ e o TikTok 55 a 100, então os
                 limites 34/44/55 são aproximados nessas plataformas. Só Meta, Google, TikTok e Kwai reportam idade e gênero.
@@ -1214,7 +1216,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                   </div>
                 </div>
               </section>
-              <Observacoes items={aiInsights ?? observacoes} loading={aiLoading} ia={!!aiInsights} foco={foco} />
+              <Observacoes items={analise} onShow={pedirAnalise} loading={aiLoading} ia={!!aiInsights} foco={foco} />
               <p className="text-[11px] text-ink-3">
                 Só Meta, Google, TikTok, Kwai e Amazon reportam região. Alcance e visualizações costumam vir zerados
                 nesse grão — prefira impressões, cliques ou CTR aqui.
@@ -1235,11 +1237,11 @@ function Empty() {
   return <div className="hud-panel rounded-[16px] px-6 py-10 text-center text-ink-3 text-[13px]">Nenhum resultado para os filtros atuais.</div>;
 }
 
-/** Leitura gerada pela IA sobre a métrica ativa; cai nas frases determinísticas se ela falhar. */
-function Observacoes({ items, loading, ia, scroll, foco }: { items: Leitura[]; loading?: boolean; ia?: boolean; scroll?: boolean; foco?: string }) {
+/** Leitura gerada pela IA sobre a métrica ativa, só quando pedida (`items` null = ainda não); cai nas frases determinísticas se ela falhar. */
+function Observacoes({ items, onShow, loading, ia, scroll, foco }: { items: Leitura[] | null; onShow: () => void; loading?: boolean; ia?: boolean; scroll?: boolean; foco?: string }) {
   // Frases do mesmo bloco ficam juntas sob um rótulo; a recomendação fecha em linha cheia.
   const grupos = (Object.keys(BLOCOS) as Bloco[])
-    .map((b) => ({ b, frases: items.filter((x) => x.bloco === b).map((x) => x.frase) }))
+    .map((b) => ({ b, frases: (items ?? []).filter((x) => x.bloco === b).map((x) => x.frase) }))
     .filter((g) => g.frases.length);
   return (
     // `scroll`: ao lado de um gráfico, a altura é a dele (h-0 + min-h-full não empurra a linha
@@ -1266,7 +1268,14 @@ function Observacoes({ items, loading, ia, scroll, foco }: { items: Leitura[]; l
           em colunas extras para o lado em vez de rolar. */}
       <div className={`mt-4 ${scroll ? "flex-1 min-h-0 overflow-y-auto pr-2" : ""}`}>
       <div className="md:columns-2 md:gap-x-5">
-        {!loading && !items.length && (
+        {!loading && !items && (
+          <button type="button" onClick={onShow}
+                  className="[column-span:all] rounded-lg border px-4 py-2 font-hud text-[11px] uppercase tracking-[0.18em] transition-opacity hover:opacity-80"
+                  style={{ color: "var(--hud-gold)", borderColor: "color-mix(in srgb, var(--hud-gold) 35%, transparent)" }}>
+            Mostrar análise
+          </button>
+        )}
+        {!loading && items?.length === 0 && (
           <p className="text-[13px] leading-[1.6] text-ink-3 [column-span:all]">
             Sem achados para este recorte — poucos dados ou volume abaixo de 10 mil impressões por plataforma.
           </p>
