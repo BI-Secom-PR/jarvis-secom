@@ -7,32 +7,32 @@ import type { ConnectionOptions as TlsConnectionOptions } from 'node:tls';
 // credential capture. Public by design, safe to commit.
 //
 // OCI regenerates this CA on maintenance/restart (~monthly; seen 2026-06-04, 07-02,
-// 07-30, 09-03, 10-01, 10-29). Symptom: "certificate signature failure" / code HANDSHAKE_SSL_ERROR.
+// 07-30, 09-03, 10-01, 10-29, 12-03). Symptom: "certificate signature failure" / code HANDSHAKE_SSL_ERROR.
 // Two recovery layers now cover a rotation without a code change:
 //   1. MYSQL_CA env var overrides this committed default (paste new PEM in Vercel, redeploy).
 //   2. healCa() below re-reads the live CA from the endpoint on the first failed query
 //      and hot-swaps it — no deploy, self-heals within one retry.
 // This constant is just the first-boot default. Re-pin (or refresh MYSQL_CA) with:
 //   echo | openssl s_client -starttls mysql -connect $MYSQL_HOST:3306 -showcerts
-// SHA256 fingerprint: 8C:CF:07:5A:04:27:69:C7:CC:A2:02:AE:4E:CD:88:46:24:17:70:6F:D6:32:60:3F:94:8C:44:BC:DA:15:3A:F0
+// SHA256 fingerprint: 32:67:08:B9:7D:29:F5:AA:26:B5:E9:2A:3C:38:8E:B7:74:F2:73:01:0B:59:8B:89:D6:15:D7:03:FF:27:CC:CE
 const OCI_MYSQL_CA = `-----BEGIN CERTIFICATE-----
-MIIDGTCCAgGgAwIBAgIUSSXWxxzeKTQv+rzXiv3yzgYG4kcwDQYJKoZIhvcNAQEL
-BQAwHDEaMBgGA1UEAwwRTXlTUUxfRW5kcG9pbnRfQ0EwHhcNMjYxMDI5MDQ1NjI4
-WhcNMjkxMDI4MDQ1NjI4WjAcMRowGAYDVQQDDBFNeVNRTF9FbmRwb2ludF9DQTCC
-ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAMopTwZba09DAm9wabAeVAbG
-SBmvT14KDvsrDKr3iSqIfglL8Oce1fOve4uMdbJmquSPTXMC0+0SPbVS3teBeoBw
-BuxrSpdWOQltUNSbpBcVivVVCbaWso3yeFLhbXrRlZfHIqQNB7lwOatc9+piqyBc
-GYTga/KPDyTmvawQR7/I9ctnQlybWL0Ua2RQBlmwZ7Z2cJnhtMEKdOqg60GW+RiF
-c+5W6s/1ir3Hec8STjvGVY3fH+waoQZGp7StyJaGQbEp8PaHN/1PLpIdok0LLVib
-E+8uTldz3/2qZJA62Pe/oJzaFNL8uJC4qxGZZZpAOzkvQmB6FMPOf4pFY22LOV0C
-AwEAAaNTMFEwHQYDVR0OBBYEFJ/D48RJhr2TabRxmaQuvn5ywa0kMB8GA1UdIwQY
-MBaAFJ/D48RJhr2TabRxmaQuvn5ywa0kMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZI
-hvcNAQELBQADggEBAEC+PmXq01gifDjLwgC3V7Iwhjdjgqa6g8Bt3bHgehFClR0Q
-imrqDuR8NqlZvUo9vZKAI3GhhKhm+rtCo/TCtqfNx5LrzZp14vtsNQ/TX6ROX1e7
-GsG4twGDVY/rawDnwUahtlrcJ7t4a0UrM72z+kz9AtzSlcFz7SK5c29Ysk/XfSkw
-/RxqbnNeWYxe8NsUdaoNZwuU5ke3klhx6I2fwhGptMP2uvTxFVZu9z+6XBd201Vy
-cjbvDJ8n5eC501X3yyhh5RFr7gq74VovEGI0JeH/DJbbqPYXgYNVQNcofSr2hO6h
-ZgSDM4XoH7lTfLRHu9r+yFXHv/X017VVqw1XTys=
+MIIDGTCCAgGgAwIBAgIUB5oBsMgTMHs/J7AWyN+DXRxJV/MwDQYJKoZIhvcNAQEL
+BQAwHDEaMBgGA1UEAwwRTXlTUUxfRW5kcG9pbnRfQ0EwHhcNMjYxMjAzMDQ1NjU5
+WhcNMjkxMjAyMDQ1NjU5WjAcMRowGAYDVQQDDBFNeVNRTF9FbmRwb2ludF9DQTCC
+ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAOxTIjWhln20yRP9SOz51Ehr
+4wE6eqHQEiZ/Lqx5NKoh3JW5zjzkV5EMHdSkGziGATfLGbLWI0e11PaEpNqbu2Yx
+xoyAO8B0m/YT/mNGZ3/a/PHrBFqI2nNIdsq0ar6MIcFroz3YAPofq3MxrRIvSpeD
+8hkaqnmHvPSFMD6W0VWPGTpT+FkgfFpapBTkWJHEn3fgPdK0LJfNggyDDFf3H4AM
+5xEdv8L6pEXVuG4kttIP12Btjjsd/rFWGeFL0byHgVjquUeGDTDMp0Fa1mogtSWJ
+/GLarP1+7R9tn+z9aneaDru5PkLKCSQomfYyay8+AyJIQ+udj+KANHoRsykmqLkC
+AwEAAaNTMFEwHQYDVR0OBBYEFEgrJwATMaqiUo5Ql/XaqbQIFH6CMB8GA1UdIwQY
+MBaAFEgrJwATMaqiUo5Ql/XaqbQIFH6CMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZI
+hvcNAQELBQADggEBAEKUwIEFBaN50a9C/LnKHpecxJlRljgf6a91n/p3Fl/UrO5U
+mGZR8BRbwutEHVYu8wgQzopNRV+Jzr1s0EuS2CFqFNVE98oxbMS1MsnvdAe6Cet8
+QkzMKBZosvNoRmRSGjNU9Q7gbNKMCNQs8e/VzOrVsHmnXdsFSx34VAcO0FTINIcU
+O7R8f3gS8gKeN11CJn1mjY5Miz186ThblK2J9YoGGRdA4/DTdduN3khj80FnqNfB
+lkQ57j9dgiUPs5cuTANz0lyqfTZNuhluhpm/15vrbaMPO4U70aUJyFsRoHry4FA6
+ghNr2rEJy6EatM6TT3kAUvem2HnTdtLV6hSzmLI=
 -----END CERTIFICATE-----`;
 
 let pool: mysql.Pool | null = null;
