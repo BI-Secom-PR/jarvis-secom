@@ -595,7 +595,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const observacoes = useMemo<Leitura[]>(() => achados.map(({ bloco, frase }) => ({ bloco, frase })), [achados]);
   const insightsInput = useMemo(() => (achados.length ? { achados } : null), [achados]);
 
-  // A IA só roda quando pedem (botão "Mostrar análise") — recorte novo volta a mostrar o botão.
+  // A IA só roda quando pedem (botão "Fazer análise") — recorte novo volta a mostrar o botão.
   const payload = { tab, metric, periodo: { from, to },
     filtros: { campaign: campaigns, platform: platforms, network: networks, account: accounts, ad: ads, objective: objectives,
       buyingType: buyingTypes, tema: temas },
@@ -1272,7 +1272,7 @@ function Observacoes({ items, onShow, loading, ia, scroll, foco }: { items: Leit
           <button type="button" onClick={onShow}
                   className="[column-span:all] rounded-lg border px-4 py-2 font-hud text-[11px] uppercase tracking-[0.18em] transition-opacity hover:opacity-80"
                   style={{ color: "var(--hud-gold)", borderColor: "color-mix(in srgb, var(--hud-gold) 35%, transparent)" }}>
-            Mostrar análise
+            Fazer análise
           </button>
         )}
         {!loading && items?.length === 0 && (
