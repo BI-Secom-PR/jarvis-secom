@@ -299,3 +299,47 @@ export async function withBuyingCampaigns<T extends DashboardFilters>(
   );
   return { ...f, buyingCampaignIds: (rows as { campaign_id: unknown }[]).map((r) => String(r.campaign_id)) };
 }
+
+// ── Ranking da tabela de Performance ──────────────────────────────────────
+// Ordenar por uma coluna precisa acontecer no banco: reordenar no cliente só
+// embaralha as 50 linhas de maior investimento e esconde o líder real.
+
+/** Taxa só entra no ranking com volume — senão 3 impressões lideram o VTR. */
+export const RANK_MIN_IMPRESSIONS = 10_000;
+
+const ratio = (a: string, b: string) => `${a} / NULLIF(${b}, 0)`;
+const COST_OR_NULL = 'NULLIF(SUM(cost), 0)';
+const RATE_SQL: Record<string, string> = {
+  cpm: ratio(COST_OR_NULL, 'SUM(impressions)'),
+  cpc: ratio(COST_OR_NULL, 'SUM(clicks)'),
+  ctr: ratio('SUM(clicks)', 'SUM(impressions)'),
+  cpe: ratio(COST_OR_NULL, REAL_ENGAGEMENT),
+  txeng: ratio(REAL_ENGAGEMENT, 'SUM(impressions)'),
+  cpv: ratio(COST_OR_NULL, 'SUM(video_views)'),
+  vtr: ratio('SUM(video_views)', 'SUM(impressions)'),
+};
+const SUM_SQL: Record<string, string> = {
+  cost: 'SUM(cost)', impressions: 'SUM(impressions)', clicks: 'SUM(clicks)',
+  videoViews: 'SUM(video_views)', engagement: REAL_ENGAGEMENT,
+  // Zero aqui é "a plataforma não reporta" (traço na tela): vai para o fim.
+  ...Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, `NULLIF(SUM(${p.key}), 0)`])),
+  p25: 'NULLIF(SUM(video_p25), 0)', p50: 'NULLIF(SUM(video_p50), 0)', p75: 'NULLIF(SUM(video_p75), 0)',
+  p95: 'NULLIF(SUM(video_p95), 0)', p100: 'NULLIF(SUM(video_p100), 0)',
+  completions: 'NULLIF(SUM(video_completions), 0)',
+};
+
+export const isRateKey = (key: string): boolean => Object.prototype.hasOwnProperty.call(RATE_SQL, key);
+
+/** ORDER BY (e piso de volume) da coluna clicada; `null` = coluna ou direção desconhecida.
+ *  Só devolve texto desta whitelist — `key`/`dir` do cliente nunca entram no SQL. */
+export function tableOrder(key: unknown, dir: unknown, dim: string): { orderBy: string; minImpressions: number } | null {
+  if (typeof key !== 'string' || (dir !== 'asc' && dir !== 'desc')) return null;
+  const text: Record<string, string> = { platform: 'platform', network: 'network', nome: dim };
+  const has = (o: Record<string, string>) => Object.prototype.hasOwnProperty.call(o, key);
+  const expr = has(RATE_SQL) ? RATE_SQL[key] : has(SUM_SQL) ? SUM_SQL[key] : has(text) ? text[key] : null;
+  if (!expr) return null;
+  return {
+    orderBy: `(${expr}) IS NULL, ${expr} ${dir === 'asc' ? 'ASC' : 'DESC'}, SUM(cost) DESC`,
+    minImpressions: isRateKey(key) ? RANK_MIN_IMPRESSIONS : 0,
+  };
+}

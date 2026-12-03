@@ -11,7 +11,8 @@ import HudCorners from "./HudCorners";
 import SearchableSelect from "./SearchableSelect";
 import ThemeToggle from "./ThemeToggle";
 import { postJson } from "@/lib/fetchUtils";
-import { AGE_ORDER, ENGAGEMENT_PARTS, GENDERS, GENDER_LABEL, METRICS, networkLabel, platformLabel, type EngagementPartKey, type MetricKey } from "@/lib/dashboard";
+import { AGE_ORDER, ENGAGEMENT_PARTS, GENDERS, GENDER_LABEL, METRICS, networkLabel, platformLabel, type EngagementPartKey, type MetricKey, isRateKey, RANK_MIN_IMPRESSIONS,
+} from "@/lib/dashboard";
 import { BLOCOS, buildAchados, kpiDeltaLabel, type AlvoRow, type Bloco, type FocoDim, type Referencia } from "@/lib/dashboardInsights";
 import { PRESET_DAYS, parsePrefs, prefsKey, type Prefs } from "@/lib/dashboardPrefs";
 import type { ChartData } from "@/types/chat";
@@ -263,6 +264,8 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const [regSort, setRegSort] = useState<Sort>(null);
   const [filtersData, setFiltersData] = useState<FiltersData | null>(null);
   const [data, setData] = useState<Payload | null>(null);
+  // Ranking vindo do banco para a coluna ordenada; `chave` amarra a resposta ao pedido.
+  const [ranking, setRanking] = useState<{ chave: string; rows: Row[] | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -356,6 +359,26 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
     }, 250);
     return () => { clearTimeout(t); ctrl.abort(); };
   }, [ready, from, to, campaigns, platforms, networks, accounts, ads, adGroups, objectives, buyingTypes, temas, tab, gran, byNetwork]);
+
+  // ── Ranking da tabela: o banco ordena TODAS as linhas, não só as 50 já carregadas ──
+  const rankBody = perfSort && tab === "campanhas" && (byNetwork || perfSort.key !== "network")
+    ? JSON.stringify({ from, to, campaign: campaigns, platform: platforms, networks, account: accounts, ad: ads, adGroup: adGroups,
+        objective: objectives, buyingType: buyingTypes, tema: temas, network: byNetwork, rank: { mode: tmode, ...perfSort } })
+    : null;
+  useEffect(() => {
+    if (!ready || !rankBody) return;
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const res = await postJson("/api/dashboard/data", JSON.parse(rankBody), { signal: ctrl.signal });
+        const json = (await res.json()) as { ranking?: Row[] };
+        if (!ctrl.signal.aborted) setRanking({ chave: rankBody, rows: res.ok ? json.ranking ?? null : null });
+      } catch {
+        if (!ctrl.signal.aborted) setRanking({ chave: rankBody, rows: null });
+      }
+    }, 250);
+    return () => { clearTimeout(t); ctrl.abort(); };
+  }, [ready, rankBody]);
 
   // ── Pacing: orçado × utilizado sob os mesmos filtros (sem anúncio: orçamento não tem esse nível) ──
   useEffect(() => {
@@ -660,7 +683,11 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const rawRows = (tmode === "campanha" ? data?.campanhas : tmode === "conjunto" ? data?.conjuntos : data?.anuncios) ?? [];
   const tLabel = { campanha: ["Campanha", "campanhas"], conjunto: ["Conjunto", "conjuntos"], anuncio: ["Anúncio", "anúncios"] }[tmode];
   const tCount = tmode === "campanha" ? totals?.campaigns : tmode === "conjunto" ? totals?.adGroups : totals?.ads;
-  const tableRows = useMemo(() => sortRows(rawRows, perfSort, perfValue), [rawRows, perfSort]);
+  const rankAtual = rankBody && ranking?.chave === rankBody ? ranking : null;
+  const rankPendente = !!rankBody && !rankAtual;
+  // Sem resposta (carregando ou falha) vale a reordenação local das linhas já na tela.
+  const localRows = useMemo(() => sortRows(rawRows, perfSort, perfValue), [rawRows, perfSort]);
+  const tableRows = rankAtual?.rows ?? localRows;
   const regiaoSorted = useMemo(() => sortRows(regiaoRows, regSort, (r, k) =>
     k === "uf" ? r.uf : k === "estado" ? r.estado : k === "value" ? r.value
       : (r[k as EngagementPartKey] || NaN)), [regiaoRows, regSort]);
@@ -1006,7 +1033,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                     </button>
                   </div>
                 </div>
-                <div className="overflow-x-auto">
+                <div className={`overflow-x-auto transition-opacity${rankPendente ? " opacity-50" : ""}`} aria-busy={rankPendente}>
                   <table className="w-full text-[13px]">
                     <thead>
                       <tr className="text-left text-[10px] font-hud uppercase tracking-[0.16em] text-ink-3 border-b border-separator">
@@ -1123,9 +1150,13 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                   </table>
                 </div>
                 <div className="px-4 md:px-6 py-3 text-[11px] text-ink-3 border-t border-separator">
-                  {`${byNetwork
-                    ? `${nf(tableRows.length)} linhas (${tLabel[0].toLowerCase()} × rede), as maiores por investimento`
-                    : `Os ${Math.min(tableRows.length, data?.limit ?? 50)} maiores por investimento`}, de ${nf(tCount ?? 0)} ${tLabel[1]}. Engajamento = curtidas + comentários + compartilhamentos + reações + salvos. Quartis e “completa” são contagens: 25–100% vêm de Meta, TikTok, GloboAds, Pinterest e Amazon, 95% só da Meta, e “completa” só de Kwai e LinkedIn — um traço significa que a plataforma não reporta.`}
+                  {`${rankPendente
+                    ? "Carregando ranking…"
+                    : rankAtual?.rows
+                      ? `${nf(tableRows.length)} primeiras linhas pela coluna ordenada, considerando todos os ${nf(tCount ?? 0)} ${tLabel[1]}${isRateKey(perfSort!.key) ? ` com ao menos ${nf(RANK_MIN_IMPRESSIONS)} impressões` : ""}.`
+                      : `${rankAtual ? "Falha ao buscar o ranking: a ordem abaixo vale só para estas linhas. " : ""}${byNetwork
+                          ? `${nf(tableRows.length)} linhas (${tLabel[0].toLowerCase()} × rede), as maiores por investimento`
+                          : `Os ${Math.min(tableRows.length, data?.limit ?? 50)} maiores por investimento`}, de ${nf(tCount ?? 0)} ${tLabel[1]}.`} Engajamento = curtidas + comentários + compartilhamentos + reações + salvos. Quartis e “completa” são contagens: 25–100% vêm de Meta, TikTok, GloboAds, Pinterest e Amazon, 95% só da Meta, e “completa” só de Kwai e LinkedIn — um traço significa que a plataforma não reporta.`}
                 </div>
               </section>
             </>

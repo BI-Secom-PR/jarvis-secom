@@ -4,7 +4,7 @@ import { getPool, isTransientDbError, resetPool } from '@/lib/mysql';
 import {
   buildWhere, previousWindow, METRIC_SELECT, VIDEO_SELECT,
   AGE_BUCKET_SQL, GRAIN_SQL, isGranularity, UF_BY_NAME, HAS_DELIVERY, fromTable,
-  ENGAGEMENT_PARTS, withBuyingCampaigns,
+  ENGAGEMENT_PARTS, withBuyingCampaigns, tableOrder,
   type DashboardFilters, type Granularity, type EngagementPartKey,
 } from '@/lib/dashboard';
 import { withCampaignNames } from '@/lib/campaignGroups';
@@ -189,6 +189,31 @@ export async function POST(req: NextRequest) {
         refRegioes: wRefDim ? porEstado(reg(ref)) : [],
         focoDim,
         campanhasDim: campRows(camp),
+      });
+    }
+
+    // ── Ranking da tabela: uma consulta só, quando há coluna ordenada ──────
+    const rank = body.rank as { mode?: unknown; key?: unknown; dir?: unknown } | undefined;
+    if (rank) {
+      const dim = rank.mode === 'anuncio' ? 'ad_name' : rank.mode === 'conjunto' ? 'ad_group_name' : 'campaign_name';
+      const order = tableOrder(rank.key, rank.dir, dim);
+      if (!order || (rank.key === 'network' && !byNetwork)) {
+        return NextResponse.json({ error: 'Ordenação inválida' }, { status: 400 });
+      }
+      const net = byNetwork ? 'network, ' : '';
+      const [res] = await pool.query(
+        `SELECT ${net}platform, ${dim}, ${METRIC_SELECT}, ${VIDEO_SELECT}
+           FROM ${T_CAMP} WHERE ${w.sql}
+          GROUP BY ${net}platform, ${dim}
+         HAVING (${HAS_DELIVERY}) AND SUM(impressions) >= ${order.minImpressions}
+          ORDER BY ${order.orderBy} LIMIT ${TABLE_LIMIT}`,
+        w.params
+      );
+      return NextResponse.json({
+        ranking: (res as Record<string, unknown>[]).map((r) => ({
+          platform: String(r.platform), network: String(r.network ?? ''),
+          nome: String(r[dim] ?? ''), ...totalsOf(r), ...videoOf(r),
+        })),
       });
     }
 
