@@ -8,8 +8,8 @@ Comprovante:
   Views/Impressões com a coluna VTR).
 
 Verification:
-  Header na linha 2 (linha 1 é um banner de texto livre inconsistente — não
-  usar para totais). Duas schemas: 9 cols "Adserver/.../Impressoes" (display)
+  Header na linha 2 (export antigo) ou 7 (nova nomenclatura, com "URL final");
+  as linhas acima são banner de texto livre — não usar para totais. Schemas antigas: 9 cols "Adserver/.../Impressoes" (display)
   e 6 cols minúsculas "agencia/.../impressions" (vídeo: Claro/Tim/Vivo Ads).
   Sem coluna de Data/Estado — filtros de data/praça viram no-op (igual SENSE).
 """
@@ -54,7 +54,7 @@ def parse_verif(
     data_fim: date | None = None,
     praca: str | None = None,
 ) -> list[dict]:
-    """Parseia verification DGBRASIL (header linha 2, schema 9-col ou 6-col)."""
+    """Parseia verification DGBRASIL (header localizado dinamicamente)."""
     path = Path(filepath)
     if not path.exists():
         raise FileNotFoundError(f"Arquivo não encontrado: {filepath}")
@@ -62,29 +62,28 @@ def parse_verif(
     wb = load_workbook_fast(str(path))
     ws = wb.active
 
-    header = [str(v).strip() if v is not None else "" for v in
-              next(ws.iter_rows(min_row=2, max_row=2, values_only=True), [])]
-    if not header:
-        wb.close()
-        raise ValueError(f"Header não encontrado na linha 2: {path.name}")
-
-    i_veiculo    = col_index(header, "Veiculo", "veiculo", "Veículo")
-    i_categoria  = col_index(header, "Categorizacao", "categoria", "Categoria")
-    i_url        = col_index(header, "URL_Veiculada", "url", "URL")
-    i_impressoes = col_index(header, "Impressoes", "impressions", "Impressões")
-    is_cpv       = col_index(header, "impressions") is not None
-
-    if i_veiculo is None or i_categoria is None or i_impressoes is None:
+    # A linha do header varia por export (2 no antigo, 7 no novo): procura nas 15 primeiras.
+    for header_row, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), 1):
+        header = [str(v).strip() if v is not None else "" for v in row]
+        i_veiculo    = col_index(header, "Veiculo", "veiculo", "Veículo")
+        i_categoria  = col_index(header, "Categorizacao", "categoria", "Categoria")
+        i_impressoes = col_index(header, "Impressoes", "impressions", "Impressões")
+        if None not in (i_veiculo, i_categoria, i_impressoes):
+            break
+    else:
         wb.close()
         raise ValueError(
             f"Colunas obrigatórias ausentes (Veiculo/Categoria/Impressoes): {path.name}"
         )
 
+    i_url        = col_index(header, "URL_Veiculada", "URL final", "url", "URL")
+    is_cpv       = col_index(header, "impressions") is not None
+
     veiculos_indevidas: dict[str, dict] = defaultdict(dict)
     veiculos_entregue:  dict[str, int]  = defaultdict(int)
     url_agg = UrlAggregator()
 
-    for row in ws.iter_rows(min_row=3, values_only=True):
+    for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
         if all(v is None for v in row):
             continue
 
