@@ -9,7 +9,8 @@ AI chat assistant for SECOM marketing analytics. Query ad platform data across M
 | Framework | Next.js 16 (App Router) |
 | UI | React 19, Tailwind CSS 4 |
 | Package manager | Bun (`bun.lock`; npm scripts also work) |
-| AI (text) | Ollama (Gemma 4 · 31B), Google Gemini as alternate provider |
+| AI (text) | Ollama Cloud (Gemma 4 · 31B) as primary provider, Google Gemini as fallback |
+| AI (URL audit) | Ollama Cloud by default (optional self-hosted Ollama), automatic fallback to Google AI Studio |
 | AI (voice) | Browser pt-BR voices by default; Google Gemini 2.5 Flash TTS optional |
 | RAG | Google `gemini-embedding-001` over PG `sql_examples` (few-shot SQL retrieval) |
 | Auth DB | PostgreSQL 18 + Drizzle ORM |
@@ -17,7 +18,7 @@ AI chat assistant for SECOM marketing analytics. Query ad platform data across M
 | Verification engine | Python (`app/verification/engine.py` + per-adserver parsers) |
 | Verification uploads | Supabase Storage (bypasses Vercel's 4.5MB body limit) |
 | Email | Resend |
-| Deployment | Vercel |
+| Deployment | Vercel (+ Vercel Analytics) |
 
 ---
 
@@ -25,9 +26,9 @@ AI chat assistant for SECOM marketing analytics. Query ad platform data across M
 
 ### 1. Prerequisites
 
-- Node.js 22+
+- Node.js 22+ (or Bun)
 - PostgreSQL 18 running (see below)
-- API keys for Google Generative AI
+- Ollama Cloud API key (primary LLM) and Google Generative AI key (fallback, embeddings, URL-audit fallback)
 
 ### 2. Environment variables
 
@@ -73,6 +74,14 @@ SUPABASE_URL=
 SUPABASE_SERVICE_ROLE_KEY=      # server-side only
 NEXT_PUBLIC_USE_DIRECT_UPLOAD=  # enables direct upload (prod); unset = on-prem FormData
 
+# Verification URL audit (optional): self-hosted Ollama takes precedence over Ollama Cloud;
+# without both, falls back to Google. Model override defaults to gemini-3.5-flash-lite (Google path).
+URL_CHECK_OLLAMA_URL=
+URL_CHECK_MODEL=
+
+# External query endpoint (/api/external/query)
+EXTERNAL_API_KEY=
+
 # Voice: 'true' routes TTS through Gemini (free tier: 10 req/day); default uses browser voices
 NEXT_PUBLIC_USE_GEMINI_TTS=
 
@@ -111,7 +120,7 @@ docker run -d \
   -e POSTGRES_PASSWORD=<password> \
   -p 5432:5432 \
   -v postgres_data:/var/lib/postgresql/data \
-  postgres:16-alpine
+  postgres:18-alpine
 ```
 
 Then create the schema and seed the admin:
@@ -139,7 +148,7 @@ npm run db:seed
 | `/perfil` | Profile: change password, manage passkeys, active sessions |
 | `/chat` | AI chat assistant |
 | `/dashboard` | Media dashboard over the gold layer (3 tabs: campanhas / demografia / região) |
-| `/sentimentos` | Comment sentiment explorer (by campaign/ad, with corrections) |
+| `/sentimentos` | Comment sentiment explorer (same filter rules as the dashboard; multi-select and batch sentiment corrections) |
 | `/verification` | Ad verification dashboard (comprovante + URL/category audit) |
 | `/admin` | User management (admin only) |
 
@@ -174,11 +183,13 @@ npm run db:seed
 
 | Feature | Description |
 |---|---|
-| Model | Gemma 4 · 31B (Ollama, default), Gemini as alternate provider |
+| Model | Gemma 4 · 31B (Ollama Cloud, default), Gemini as alternate provider |
 | SQL queries | AI generates and executes read-only `SELECT`/`WITH` queries against `airbyte_secom`, guarded by an allowlist + blocklist |
 | RAG | Top-3 similar Q→SQL examples retrieved from `sql_examples` and injected into the prompt |
 | Charts | AI embeds a `CHART_REQUEST:{...}` sentinel in its reply; the client parses it into bar/line/scatter/geo charts |
 | Voice mode | Speech recognition + streaming (SSE) replies, conversation memory, barge-in (interrupt mid-speech); browser pt-BR voices by default |
+| Follow-ups | Per-conversation query memory: follow-ups like "add a column" keep the previous query, ranking and grain |
+| Rankings | "Best campaigns" rankings group by business campaign and rank by KPI when no metric is given |
 | Session persistence | Chat messages saved to Postgres per session |
 | `⌘N` / `Ctrl+N` | Start a new chat session ("Nova conversa" button on mobile) |
 
@@ -192,7 +203,9 @@ npm run db:seed
 - Campaign groups: editable text rules (`TERMO [+ TERMO] => Rótulo`) via an admin-only modal, stored in `app_settings`
 - Derived metrics in the selector (CPC, CPV, CPE, VTR, engagement rate); engagement broken down by interaction type (likes + comments + shares + reactions + saves — never the raw `engagements` column)
 - Period shortcuts (7/14/30/90 days), choropleth map with zoom/pan, impressions scatter, video block in the table
-- AI reading of the filtered slice (`/api/dashboard/insights`), with mix-vs-rate analysis
+- **Pacing**: cards with editable budgets (`/api/dashboard/budgets`, `/api/dashboard/pacing`), per-campaign and per-ad-group detail, bar colours by progress
+- Ad account / agency filter; a warning (red) when a platform doesn't report the selected metric in the age/gender and region tabs
+- AI reading of the filtered slice (`/api/dashboard/insights`), with mix-vs-rate analysis — generated only on request ("Fazer análise" button)
 - Excel export of the filtered slice
 - Filters, period, tab and modes persist across refreshes and sessions
 
@@ -205,9 +218,11 @@ Ad-delivery verification workflow at `/verification`, backed by a Python engine 
 | Piece | Description |
 |---|---|
 | `app/verification/engine.py` | Reconciles the adserver comprovante (delivery receipt) against the URL/category audit sheet; produces a 29-column "Verificado" workbook |
-| `app/verification/parsers/` | One parser per adserver (`adforce`, `metrike`, `00px`, `00px25`, `ahead`, `admotion`, `sense`, `dgbrasil`, `teratech`) — each exposes `parse_comprovante()` and `parse_verif()` |
-| `app/api/verification/run/route.ts` | Spawns the engine (or forwards to a Python API route on Vercel), streams progress via SSE, runs an AI brand-safety check on flagged URLs |
+| `app/verification/parsers/` | One parser per adserver (`adforce`, `metrike`, `00px`, `00px25`, `ahead`, `admotion`, `sense`, `dgbrasil`, `teratech`; the 00PX25 button was removed from the UI) — each exposes `parse_comprovante()` and `parse_verif()` |
+| `app/api/verification/run/route.ts` | Spawns the engine (or forwards to a Python API route on Vercel), streams progress via SSE, runs the AI URL check from short browser-driven calls (`/api/verification/url-check`) |
 | `components/VerificationContainer.tsx` | Upload UI (direct to Supabase Storage in prod, split into 40MB parts), live progress, results table |
+
+**URL audit** (`lib/urlCheck.ts`): two steps — the LLM describes the page and code computes the verdict. Provider order: self-hosted Ollama (`URL_CHECK_OLLAMA_URL`) → Ollama Cloud (`OLLAMA_API_KEY`) → Google AI Studio (`gemini-3.5-flash-lite`, override with `URL_CHECK_MODEL`), which is also the automatic fallback when the first provider fails. Verdicts are persisted in `url_verdicts`. "Points of attention" (ambiguous pages) show only on screen, with a "% of total" column, and never reach the Excel. DGBrasil raises an alert when *Domínio identificado* URLs reach ≥5% of impressions.
 
 Supported adservers, date range, and vehicle-name fuzzy matching (≥85% similarity) are validated before the engine runs.
 
@@ -268,13 +283,15 @@ app/
     parsers/        # One parser per adserver + category_map.py
   api/
     auth/           # register, login, logout, me, change-password, passkey, sessions
-    dashboard/      # filters, data, insights, export, campaign-rules
+    dashboard/      # filters, data, insights, export, campaign-rules, budgets, pacing
     sentimentos/    # filters, data, ai-filter, correct, thumb
+    external/query/ # API-key-protected query endpoint
     exports/        # chart/image exports
     admin/users/    # User list + enable/disable/edit
     chat/           # Main AI chat endpoint (SQL guard, tool-calling, RAG)
     chat-sessions/  # Chat session CRUD + message persistence
-    verification/run/ # Spawns engine.py, streams SSE progress, AI URL check
+    verification/run/ # Spawns engine.py, streams SSE progress
+    verification/url-check/ # AI URL audit in short batches, persists url_verdicts
     tts/            # Text-to-speech (Google Gemini)
   page.tsx          # Home menu — cards linking to available tools
 components/
@@ -291,6 +308,11 @@ lib/
   agent.ts          # System prompt, model selection, chart-sentinel parsing
   mysql.ts          # MySQL pool + SQL guard for the data warehouse
   dashboard.ts      # Dashboard WHERE builder, metric whitelist, buying-type/age maps
+  dashboardInsights.ts # AI reading of the filtered slice
+  pacing.ts / pacingQuery.ts # Budget pacing aggregation and queries
+  sentimentos.ts    # Sentiment explorer queries
+  chatQueries.ts    # Per-conversation query memory for chat follow-ups
+  urlCheck.ts       # Verification URL audit (providers, prompt, verdicts)
   campaignGroups.ts # Campaign group rules → campaign_name[]
   sessions.ts       # Session rotation, listing, revocation
   webauthn.ts       # Passkey helpers
