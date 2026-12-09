@@ -179,6 +179,10 @@ CATEGORY_MAP: dict[str, str] = {
     # Fora da Praça (DGBRASIL, SENSE)
     "fora da praça":                    "fora_da_praca",
     "fora da praca":                    "fora_da_praca",
+    # Domínio Identificado (DGBRASIL, export novo): identificou-se o domínio da
+    # entrega, mas não a página exata. Alerta próprio no engine (>= 5% das impressões).
+    "domínio identificado":             "dominio_identificado",
+    "dominio identificado":             "dominio_identificado",
 }
 
 # ── 00PX / 00PX25 ─────────────────────────────────────────────────────────────
@@ -211,6 +215,7 @@ INDEVIDAS_ZERO: dict[str, int] = {
     "teste_tag":          0,
     "nao_classificado":   0,
     "fora_da_praca":      0,
+    "dominio_identificado": 0,
 }
 
 

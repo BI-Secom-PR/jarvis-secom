@@ -559,6 +559,17 @@ def _compare(
                     f"({pct_sf:.1f}% do total) — alto índice, verificar rastreamento"
                 )
 
+        # Alerta Domínio Identificado (DGBRASIL): o domínio da entrega foi identificado,
+        # mas não a página exata (brand safety fica sem garantia). Alerta se a categoria tem >= 5% das impressões do veículo.
+        dom_verif = verif_indev.get("dominio_identificado", 0)
+        if dom_verif > 0 and entregue_consol > 0:
+            pct_dom = dom_verif / entregue_consol * 100
+            if pct_dom >= 5:
+                linhas.append(
+                    f"ALERTA dominio_identificado: {_fmt_num(dom_verif)} imp "
+                    f"({pct_dom:.1f}% do total) — acima de 5%, página da entrega não identificada"
+                )
+
         # Alerta safeframe sem URL: impressões em safeframe sem URL identificada
         # (não auditáveis por brand safety — não há página para inspecionar).
         sf_sem_url = 0
