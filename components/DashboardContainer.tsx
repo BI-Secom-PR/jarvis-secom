@@ -1033,18 +1033,18 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                     </button>
                   </div>
                 </div>
-                <div className={`overflow-x-auto transition-opacity${rankPendente ? " opacity-50" : ""}`} aria-busy={rankPendente}>
+                <div className={`overflow-auto max-h-[70vh] transition-opacity${rankPendente ? " opacity-50" : ""}`} aria-busy={rankPendente}>
                   <table className="w-full text-[13px]">
-                    <thead>
-                      <tr className="text-left text-[10px] font-hud uppercase tracking-[0.16em] text-ink-3 border-b border-separator">
+                    <thead className="sticky top-0 z-20 bg-surface-opaque shadow-[0_1px_0_var(--separator)]">
+                      <tr className="text-left text-[10px] font-hud uppercase tracking-[0.16em] text-ink-3">
                         {(() => {
                           const th = (label: string, k: string, cls = "px-3 py-2.5 text-right") =>
                             <SortTh key={k} label={label} k={k} sort={perfSort} className={cls}
                               onSort={(key) => setPerfSort((c) => nextSort(c, key))} />;
                           return (<>
-                            {th("Plataforma", "platform", "px-4 md:px-6 py-2.5")}
-                            {byNetwork && th("Rede", "network", "px-3 py-2.5")}
-                            {th(tLabel[0], "nome", "px-3 py-2.5 min-w-[260px] sticky left-0 z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]")}
+                            {th("Plataforma", "platform", "px-4 md:px-6 py-2.5 sticky left-0 z-10 bg-surface-opaque w-[140px] min-w-[140px] max-w-[140px]")}
+                            {byNetwork && th("Rede", "network", "px-3 py-2.5 sticky left-[140px] z-10 bg-surface-opaque w-[110px] min-w-[110px] max-w-[110px]")}
+                            {th(tLabel[0], "nome", "px-3 py-2.5 min-w-[260px] sticky "+(byNetwork ? "left-[250px]" : "left-[140px]")+" z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]")}
                             {th("Investimento", "cost")}
                             {th("Impressões", "impressions")}
                             {th("CPM", "cpm")}
@@ -1071,7 +1071,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                     <tbody>
                       {tableRows.map((r, i) => (
                         <tr key={`${r.platform}-${r.nome}-${i}`} className="border-b border-separator/60 hover:bg-fill/40">
-                          <td className="px-4 md:px-6 py-3">
+                          <td className="px-4 md:px-6 py-3 sticky left-0 z-10 bg-surface-opaque w-[140px] min-w-[140px] max-w-[140px]">
                             <span className="inline-flex items-center gap-2">
                               <span className="w-1.5 h-1.5 rounded-full shrink-0"
                                     style={{ background: "var(--hud-cyan)", boxShadow: "0 0 8px var(--hud-cyan)" }} />
@@ -1079,9 +1079,9 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                             </span>
                           </td>
                           {byNetwork && (
-                            <td className="px-3 py-3 text-ink-2 text-[12px] whitespace-nowrap">{networkLabel(r.network)}</td>
+                            <td className="px-3 py-3 text-ink-2 text-[12px] whitespace-nowrap sticky left-[140px] z-10 bg-surface-opaque w-[110px] min-w-[110px] max-w-[110px]">{networkLabel(r.network)}</td>
                           )}
-                          <td className="px-3 py-3 text-ink max-w-[320px] sticky left-0 z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]" title={r.nome}>
+                          <td className={`px-3 py-3 text-ink max-w-[320px] sticky ${byNetwork ? "left-[250px]" : "left-[140px]"} z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]`} title={r.nome}>
                             {r.nome || <span className="text-ink-3">sem nome</span>}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{brl(r.cost)}</td>
@@ -1118,9 +1118,9 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                     {/* Total das linhas que estão na tela; razões recalculadas dos
                         somatórios, nunca a média das razões de cada linha. */}
                     {tableRows.length > 0 && (
-                      <tfoot className="sticky bottom-0 bg-surface-opaque">
+                      <tfoot className="sticky bottom-0 z-20 bg-surface-opaque shadow-[0_-1px_0_var(--separator)]">
                         <tr className="border-t border-separator font-semibold text-ink">
-                          <td className="px-4 md:px-6 py-3 font-hud text-[10px] uppercase tracking-[0.16em]"
+                          <td className="px-4 md:px-6 py-3 font-hud text-[10px] uppercase tracking-[0.16em] sticky left-0 z-10 bg-surface-opaque"
                               colSpan={byNetwork ? 3 : 2}>
                             Total · {nf(tableRows.length)} {tableRows.length === 1 ? "linha" : "linhas"}
                           </td>
