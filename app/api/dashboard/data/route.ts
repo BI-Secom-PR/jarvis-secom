@@ -13,6 +13,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const TABLE_LIMIT = 50;
+/** Quantas linhas a tabela de ranking pode pedir (o seletor da UI). */
+const LIMIT_OPTIONS = [50, 100, 200, 300, 500];
 
 /** mysql2 hands DECIMAL/BIGINT back as strings — coerce once, at the edge. */
 const n = (v: unknown): number => (v == null ? 0 : Number(v));
@@ -84,6 +86,7 @@ export async function POST(req: NextRequest) {
   const gran: Granularity = isGranularity(body.gran) ? body.gran : 'dia';
   // Quebra a tabela por sub-rede (Meta → facebook/instagram, Google → YOUTUBE/SEARCH).
   const byNetwork = body.network === true;
+  const tableLimit = LIMIT_OPTIONS.includes(Number(body.limit)) ? Number(body.limit) : TABLE_LIMIT;
 
   const pool = getPool();
   // Só troca de tabela quando há tema selecionado (ver fromTable em lib/dashboard).
@@ -206,7 +209,7 @@ export async function POST(req: NextRequest) {
            FROM ${T_CAMP} WHERE ${w.sql}
           GROUP BY ${net}platform, ${dim}
          HAVING (${HAS_DELIVERY}) AND SUM(impressions) >= ${order.minImpressions}
-          ORDER BY ${order.orderBy} LIMIT ${TABLE_LIMIT}`,
+          ORDER BY ${order.orderBy} LIMIT ${tableLimit}`,
         w.params
       );
       return NextResponse.json({
@@ -252,7 +255,7 @@ export async function POST(req: NextRequest) {
       `SELECT ${net}platform, ${dim}, ${METRIC_SELECT}, ${VIDEO_SELECT}
          FROM ${T_CAMP} WHERE ${w.sql}
         GROUP BY ${net}platform, ${dim} HAVING ${HAS_DELIVERY}
-        ORDER BY SUM(cost) DESC LIMIT ${TABLE_LIMIT}`;
+        ORDER BY SUM(cost) DESC LIMIT ${tableLimit}`;
     const [campRes, setRes, adRes] = await Promise.all([
       pool.query(tableSql('campaign_name'), w.params),
       pool.query(tableSql('ad_group_name'), w.params),
@@ -317,7 +320,7 @@ export async function POST(req: NextRequest) {
         platform: String(r.platform), network: String(r.network ?? ''),
         nome: String(r.ad_name ?? ''), ...totalsOf(r), ...videoOf(r),
       })),
-      limit: TABLE_LIMIT,
+      limit: tableLimit,
     });
   } catch (e) {
     console.error('[dashboard/data]', e);

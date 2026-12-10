@@ -250,6 +250,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const [engMode, setEngMode] = useState<EngMode>("total");
   // Quebra a tabela por sub-rede: Meta vira Facebook/Instagram, Google vira YouTube/Busca.
   const [byNetwork, setByNetwork] = useState(false);
+  const [rowLimit, setRowLimit] = useState(50);
 
   // Editor de regras de grupo (só admin). `rulesVersion` força o refetch dos filtros
   // depois de salvar — o dropdown É o preview das regras.
@@ -342,7 +343,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
       try {
         const res = await postJson("/api/dashboard/data",
           { from, to, campaign: campaigns, platform: platforms, networks, account: accounts, ad: ads, adGroup: adGroups, objective: objectives,
-            buyingType: buyingTypes, tema: temas, tab, gran, network: byNetwork },
+            buyingType: buyingTypes, tema: temas, tab, gran, network: byNetwork, limit: rowLimit },
           { signal: ctrl.signal });
         const json = (await res.json()) as Payload;
         if (ctrl.signal.aborted) return;
@@ -358,12 +359,12 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
       }
     }, 250);
     return () => { clearTimeout(t); ctrl.abort(); };
-  }, [ready, from, to, campaigns, platforms, networks, accounts, ads, adGroups, objectives, buyingTypes, temas, tab, gran, byNetwork]);
+  }, [ready, from, to, campaigns, platforms, networks, accounts, ads, adGroups, objectives, buyingTypes, temas, tab, gran, byNetwork, rowLimit]);
 
   // ── Ranking da tabela: o banco ordena TODAS as linhas, não só as 50 já carregadas ──
   const rankBody = perfSort && tab === "campanhas" && (byNetwork || perfSort.key !== "network")
     ? JSON.stringify({ from, to, campaign: campaigns, platform: platforms, networks, account: accounts, ad: ads, adGroup: adGroups,
-        objective: objectives, buyingType: buyingTypes, tema: temas, network: byNetwork, rank: { mode: tmode, ...perfSort } })
+        objective: objectives, buyingType: buyingTypes, tema: temas, network: byNetwork, limit: rowLimit, rank: { mode: tmode, ...perfSort } })
     : null;
   useEffect(() => {
     if (!ready || !rankBody) return;
@@ -1031,6 +1032,11 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                       title="Quebrar cada linha pela sub-rede: Meta em Facebook/Instagram, Google em YouTube/Busca">
                       Rede
                     </button>
+                    <select value={rowLimit} onChange={(e) => setRowLimit(Number(e.target.value))}
+                      aria-label="Quantidade de linhas" title="Quantas linhas mostrar"
+                      className={`${pill(false)} cursor-pointer`}>
+                      {[50, 100, 200, 300, 500].map((n) => <option key={n} value={n}>{n} linhas</option>)}
+                    </select>
                   </div>
                 </div>
                 <div className={`overflow-auto max-h-[70vh] transition-opacity${rankPendente ? " opacity-50" : ""}`} aria-busy={rankPendente}>
