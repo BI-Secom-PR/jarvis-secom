@@ -1050,7 +1050,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                           return (<>
                             {th("Plataforma", "platform", "px-4 md:px-6 py-2.5 sticky left-0 z-10 bg-surface-opaque w-[140px] min-w-[140px] max-w-[140px]")}
                             {byNetwork && th("Rede", "network", "px-3 py-2.5 sticky left-[140px] z-10 bg-surface-opaque w-[110px] min-w-[110px] max-w-[110px]")}
-                            {th(tLabel[0], "nome", "px-3 py-2.5 min-w-[260px] sticky "+(byNetwork ? "left-[250px]" : "left-[140px]")+" z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]")}
+                            {th(tLabel[0], "nome", "px-3 py-2.5 w-[300px] min-w-[300px] max-w-[300px] sticky "+(byNetwork ? "left-[250px]" : "left-[140px]")+" z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]")}
                             {th("Investimento", "cost")}
                             {th("Impressões", "impressions")}
                             {th("CPM", "cpm")}
@@ -1087,7 +1087,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                           {byNetwork && (
                             <td className="px-3 py-3 text-ink-2 text-[12px] whitespace-nowrap sticky left-[140px] z-10 bg-surface-opaque w-[110px] min-w-[110px] max-w-[110px]">{networkLabel(r.network)}</td>
                           )}
-                          <td className={`px-3 py-3 text-ink max-w-[320px] sticky ${byNetwork ? "left-[250px]" : "left-[140px]"} z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]`} title={r.nome}>
+                          <td className={`px-3 py-3 text-ink w-[300px] min-w-[300px] max-w-[300px] [overflow-wrap:anywhere] sticky ${byNetwork ? "left-[250px]" : "left-[140px]"} z-10 bg-surface-opaque shadow-[1px_0_0_var(--separator)]`} title={r.nome}>
                             {r.nome || <span className="text-ink-3">sem nome</span>}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{brl(r.cost)}</td>
