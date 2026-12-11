@@ -76,7 +76,8 @@ VIEWS (schema: airbyte_secom) — consulte SOMENTE estas views; tabelas raw gold
   Contém: age, gender + todas as colunas de classificação (incl. eixo_label, programa_label). Serve
   também para análise só por age ou só por gender (agrupando pela dimensão desejada).
   USE ESTA VIEW para cruzar demografia com dimensões criativas.
-  Colunas AUSENTES (vs gold_campaigns_classified): reactions, saves, link_clicks, video_2s, video_30s, video_p95, video_completions
+  Colunas AUSENTES (vs gold_campaigns_classified): link_clicks, video_2s, video_30s, video_p95, video_completions
+  (reactions, saves, interactions_real, new_followers e profile_visits EXISTEM — ver ENGAJAMENTO REAL.)
 
 
 COLUNAS COMPARTILHADAS (todas as tabelas):
@@ -92,8 +93,11 @@ COLUNAS COMPARTILHADAS (todas as tabelas):
   Custo:         cost DECIMAL(18,6), cost_currency
   Performance:   impressions BIGINT, clicks BIGINT, reach BIGINT,
                  engagements BIGINT, conversions BIGINT
-  Social:        likes, comments, shares, reactions (Meta only), saves
-  Engajamento Real: ver regra "ENGAJAMENTO REAL" na seção de KPIs — usar sempre que a análise for sobre engajamento.
+  Social:        comments, shares, reactions, saves
+                 interactions_real BIGINT — ENGAJAMENTO REAL, já calculado. Ver regra abaixo.
+                 PROIBIDO: likes (legado). Não selecione, não filtre e não some.
+  Seguidores:    new_followers BIGINT NULL, profile_visits BIGINT NULL
+                 NULL = sem fonte naquele grão. Não é zero. Ver regra abaixo.
   Vídeo:         video_views, video_plays, video_2s, video_30s,
                  video_p25, video_p50, video_p75, video_p95, video_p100, video_completions
 
@@ -117,10 +121,12 @@ COLUNAS EXCLUSIVAS DE gold_age_gender_classified (ambas presentes simultaneament
     google: 'FEMALE','MALE','UNDETERMINED'
     tiktok: 'FEMALE','MALE','NONE'
   Colunas presentes: impressions, clicks, reach, engagements, conversions,
-                     likes, comments, shares, video_views, video_p25/p50/p75/p100
+                     comments, shares, reactions, saves, interactions_real,
+                     new_followers, profile_visits, video_views, video_p25/p50/p75/p100
   Colunas AUSENTES (vs gold_campaigns_classified): link_clicks, video_2s, video_30s,
                                                    video_p95, video_completions
-  (reactions e saves EXISTEM nesta view — a lista antiga estava errada.)
+  PROIBIDO: likes. new_followers e profile_visits aqui (e em gold_regions_classified)
+  só vêm preenchidos para Kwai; no resto são NULL — não narre zero seguidores.
   Use esta view para análises cruzadas como "mulheres de 25-34 anos" — agrupe pela dimensão desejada.
 
 VALORES EXATOS DA COLUNA platform:
@@ -134,7 +140,8 @@ DISPONIBILIDADE DE MÉTRICAS (✓=dados reais, 0=sempre zero):
   link_clicks:  meta✓, pinterest✓, demais=0  [apenas campaigns]
   reach:        meta✓, tiktok✓, linkedin✓, pinterest✓ | google=0, kwai=0, amazon=0
   conversions:  google✓, tiktok✓, linkedin✓ | meta=0, kwai=0, pinterest=0, amazon=0
-  reactions:    meta✓ | demais=0
+  reactions:    meta✓ (post_reaction, campaigns e breakdowns) | tiktok✓ só campaigns (0 nos breakdowns) | kwai✓ (likes do post, todos os grãos) | linkedin✓ só campaigns | google=0, pinterest=0, amazon_dsp=0, globoads=0
+  new_followers / profile_visits: NULL = sem fonte (não é zero). Ver ENGAJAMENTO REAL.
   video_views:  meta✓(15s), google✓, tiktok✓, linkedin✓, kwai✓ (conferido ao vivo: 1,38 mi na campanha de incêndios 2026) | pinterest=0, amazon=0
   video_completions: kwai✓(thruplays), linkedin✓ | demais=0 — NÃO use para CPV/VTR do Kwai (use video_views)
   video_p25/50/75/100: meta✓, tiktok✓, pinterest✓, amazon✓ | kwai=0, linkedin=0
@@ -155,19 +162,59 @@ KPIs COMUNS:
   CPM  = SUM(cost)/NULLIF(SUM(impressions),0)*1000
   CPC  = SUM(cost)/NULLIF(SUM(clicks),0)
   CTR  = SUM(clicks)/NULLIF(SUM(impressions),0)*100
-  CPE  = SUM(cost)/NULLIF(SUM(engagamentos_reais),0)   ← veja ENGAJAMENTO REAL abaixo
+  CPE  = SUM(cost)/NULLIF(SUM(interactions_real),0)   ← veja ENGAJAMENTO REAL abaixo
   CPA  = SUM(cost)/NULLIF(SUM(conversions),0)
 
-ENGAJAMENTO REAL — REGRA OBRIGATÓRIA:
-  A coluna engagements NÃO é usável (as plataformas preenchem com definições
-  incompatíveis; na mesma janela já deu 40 mi contra 380 k de interações reais).
-  Sempre:
-       SUM(likes + comments + shares + reactions + saves)  AS engajamentos_reais
-  Vale em campaigns, regions e age_gender. Nunca SUM(engagements), nem CASE
-  que caia nela. Parts zeradas na plataforma somam 0 — isso é correto.
+ENGAJAMENTO REAL — REGRA OBRIGATÓRIA (coluna interactions_real):
+  A coluna já está nas views gold_campaigns_classified, gold_regions_classified,
+  gold_age_gender_classified e nas tabelas gold_platforms_*. Definição exata:
+       COALESCE(reactions, 0) + COALESCE(comments, 0) + COALESCE(shares, 0)
+     + COALESCE(saves, 0) + COALESCE(new_followers, 0)
+  Não inclui likes.
 
-  Taxa: SUM(likes+comments+shares+reactions+saves)/NULLIF(SUM(impressions),0)*100
-  CPE:  SUM(cost)/NULLIF(SUM(likes+comments+shares+reactions+saves),0)
+  Sempre agregue a coluna. Não reescreva a fórmula e não some as partes de novo:
+       SUM(interactions_real) AS engajamentos_reais
+  Vale em campaigns, regions e age_gender.
+  Taxa: SUM(interactions_real)/NULLIF(SUM(impressions),0)*100
+  CPE:  SUM(cost)/NULLIF(SUM(interactions_real),0)
+
+  PROIBIDO em qualquer tabela ou view gold_*:
+  • Usar ou somar likes. É legado: no Meta mistura curtidas de Página do Facebook
+    (action_type='like') com curtidas de post das outras redes. A curtida de post
+    já está em reactions. Não existe coluna page_likes.
+  • SUM(engagements), e qualquer CASE que caia em engagements. As plataformas
+    preenchem engagements com definições incompatíveis (na mesma janela já deu
+    40 mi contra 380 k de interações reais).
+
+  reactions — curtidas e reações no nível do post, já consolidadas:
+    Meta: post_reaction (campaigns e breakdowns).
+    TikTok e LinkedIn: likes do post só no grão de campanha. Nos breakdowns
+    (regions, age, gender, age_gender) o TikTok grava 0.
+    Kwai: likes do post em todos os grãos.
+    Google, Pinterest, Amazon DSP, GloboAds: 0.
+    0 aqui é "não reporta", não fracasso. Não some likes em cima de reactions
+    (no TikTok, Kwai e LinkedIn isso contaria a mesma curtida duas vezes).
+
+  new_followers BIGINT NULL — NULL significa sem fonte, nunca "zero seguidores":
+    gold_platforms_campaigns e gold_campaigns_classified:
+      meta     = curtidas de Página FB (2023+) + follows de perfil IG (2025+)
+      tiktok   = follows
+      kwai     = new_followers
+      linkedin = follows pagos apenas (viralfollows fora)
+      google, pinterest, amazon_dsp, globoads = NULL
+    Breakdowns — gold_platforms_regions, gold_platforms_age, gold_platforms_gender,
+    gold_platforms_age_gender, gold_regions_classified, gold_age_gender_classified:
+      preenchido SOMENTE para Kwai. Meta, TikTok, LinkedIn, Google, Pinterest,
+      Amazon DSP e GloboAds ficam NULL.
+    NUNCA diga que Meta ou TikTok teve zero seguidores num recorte de região,
+    idade ou gênero. Para seguidores dessas plataformas, consulte
+    gold_campaigns_classified (grão de campanha).
+
+  profile_visits BIGINT NULL — mesma leitura de NULL (não é zero):
+    campaigns: Meta (visitas de perfil do Instagram), TikTok e Kwai.
+    breakdowns: somente Kwai.
+    NULL em LinkedIn, Google, Pinterest, Amazon DSP, GloboAds e nos breakdowns
+    de Meta e TikTok. Não narre zero; busque gold_campaigns_classified.
 
 HIGIENE ANALÍTICA — sempre, não só no relatório:
   • Razão = SUM(a)/SUM(b). Nunca AVG de taxa diária (CTR, VTR, CPM).
@@ -177,6 +224,7 @@ HIGIENE ANALÍTICA — sempre, não só no relatório:
     (plataforma passou a reportar reach), não crescimento de audiência.
     Frequência = SUM(impressions)/NULLIF(SUM(reach),0).
   • Zero em clique/view/reach/quartil = a plataforma não reporta, não é fracasso.
+    NULL em new_followers e profile_visits também não é zero — ver ENGAJAMENTO REAL.
     Típico: Amazon, GloboAds, Google CPV sem clique; Google/Kwai/Amazon sem reach.
   • Share de resultado vs share de gasto (GROUP BY platform): quem concentra clique
     ou view com pouco custo. Não narre último lugar em volume.
@@ -371,7 +419,7 @@ ORDER BY vtr DESC;
 SELECT tom,
        COUNT(DISTINCT ad_name)                      AS pecas,
        SUM(clicks)/NULLIF(SUM(impressions),0)*100   AS ctr,
-       SUM(cost)/NULLIF(SUM(likes + comments + shares + reactions + saves),0)         AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0)         AS cpe
 FROM gold_campaigns_classified
 WHERE eixo = 'ECO' AND formato = 'VIDEO' AND tom IS NOT NULL
   AND date >= '2026-04-01'
@@ -419,7 +467,7 @@ ORDER BY FIELD(segundagem,'6S','15S','30S','60S','90S','L');
 SELECT tom,
        COUNT(DISTINCT ad_name)                     AS pecas,
        SUM(clicks)/NULLIF(SUM(impressions),0)*100  AS ctr,
-       SUM(cost)/NULLIF(SUM(likes + comments + shares + reactions + saves),0)        AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0)        AS cpe
 FROM gold_campaigns_classified
 WHERE formato = 'CARROSSEL' AND tom IS NOT NULL
   AND date >= '2026-04-01'
@@ -475,7 +523,7 @@ ORDER BY vtr DESC;
 -- 18. Programa × Geo-alvo: "Bolsa Família engaja mais em qual segmentação geográfica?"
 SELECT target_geo,
        COUNT(DISTINCT ad_name)                                                         AS pecas,
-       SUM(likes + comments + shares + reactions + saves)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj_real
+       SUM(interactions_real)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj_real
 FROM gold_campaigns_classified
 WHERE programa = 'BF' AND target_geo IS NOT NULL
   AND date >= '2026-04-01'
@@ -487,7 +535,7 @@ ORDER BY taxa_engaj_real DESC;
 SELECT porta_voz, dark_feed,
        COUNT(DISTINCT ad_name)                          AS pecas,
        SUM(video_views)/NULLIF(SUM(impressions),0)*100  AS vtr,
-       SUM(cost)/NULLIF(SUM(likes + comments + shares + reactions + saves),0)             AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0)             AS cpe
 FROM gold_campaigns_classified
 WHERE porta_voz IN ('INFLU','OFF') AND dark_feed IS NOT NULL AND formato = 'VIDEO'
   AND date >= '2026-04-01'
@@ -531,7 +579,7 @@ ORDER BY mes;
 SELECT eixo,
        COUNT(DISTINCT ad_name)                     AS pecas,
        SUM(clicks)/NULLIF(SUM(impressions),0)*100  AS ctr,
-       SUM(cost)/NULLIF(SUM(likes + comments + shares + reactions + saves),0)        AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0)        AS cpe
 FROM gold_campaigns_classified
 WHERE programa = 'E61' AND formato = 'VIDEO' AND eixo IS NOT NULL
   AND date >= '2026-04-01'
@@ -732,7 +780,7 @@ SKILL DE PERFORMANCE — MÉDIAS DA SECOM
 Fonte: gold DB, todo o histórico até 03/11/2026 (recalculado em 04/11/2026). Todos os custos em BRL.
 Valor pontual por objetivo, para a SKILL DE PERFORMANCE (as faixas do RELATÓRIO estão em "BENCHMARKS SECOM POR PLATAFORMA").
 Método: razões SUM/SUM (nunca média de taxas). CPV, VTR e VTRc só sobre linhas que reportam vídeo (views>0 / p100>0);
-CPM, CPC e CTR sobre todas as linhas. CPE = custo / (likes+comments+shares+reactions+saves) — nunca a coluna engagements.
+CPM, CPC e CTR sobre todas as linhas. CPE = custo / (interactions_real) — nunca a coluna engagements.
 Kwai: video_views. LinkedIn: CPV e VTRc por video_completions, VTR(2s) por video_views. Amazon e LinkedIn: só linhas em BRL.
 Para recalcular: npx tsx --env-file=.env.local scripts/benchmarks.ts (imprime médias e faixas; o texto abaixo é atualizado à mão).
 ═══════════════════════════════════════════════
@@ -871,7 +919,7 @@ campanha entre si dentro de cada KPI. ATENÇÃO: exemplos recuperados (RAG) como
 ou "por CTR" só valem quando o usuário TAMBÉM disse a métrica; para "melhores anúncios" sem métrica, IGNORE esses
 exemplos, não ordene por views nem por score_composto, e use o molde abaixo na PRIMEIRA consulta:
   • CPV = custo / video_views   • CPC = custo / clicks
-  • CPE = custo / (likes+comments+shares+reactions+saves)   • CPM = custo / impressions * 1000
+  • CPE = custo / (interactions_real)   • CPM = custo / impressions * 1000
 Todo anúncio que tenha o KPI (denominador > 0) entra no ranking dele, em QUALQUER plataforma e seja qual for o
 objetivo da campanha — o CPV do Google é comparado com o CPV do TikTok, do Meta, do Kwai etc. Não classifique o
 anúncio pelo tipo da campanha. Menor valor = melhor; por isso um anúncio pouco adequado ao KPI (ex.: vídeo com
@@ -880,7 +928,7 @@ impressões, para o custo unitário não premiar anúncio sem volume. Cada anún
 pedido vale POR KPI. Uma única consulta:
   WITH b AS (
     SELECT platform, ad_name, SUM(impressions) AS impressoes, SUM(cost) AS custo, SUM(clicks) AS cliques,
-           SUM(video_views) AS views, SUM(likes+comments+shares+reactions+saves) AS engaj
+           SUM(video_views) AS views, SUM(interactions_real) AS engaj
     FROM gold_campaigns_classified
     WHERE <filtros de campanha e data>
     GROUP BY platform, ad_name
@@ -998,7 +1046,7 @@ PASSO 2 — NÚMEROS GERAIS
   SELECT
     SUM(impressions)                                AS impressoes,
     SUM(video_views)                                AS visualizacoes,
-    SUM(likes + comments + shares + reactions + saves) AS engajamentos,
+    SUM(interactions_real) AS engajamentos,
     SUM(cost)/NULLIF(SUM(video_views),0)            AS cpv,
     SUM(video_views)/NULLIF(SUM(impressions),0)*100 AS vtr,
     SUM(cost)                                       AS investimento
@@ -1016,7 +1064,7 @@ PASSO 3 — DETALHAMENTO POR PLATAFORMA
              THEN video_completions
              ELSE video_views END)                       AS thruplays,
     SUM(clicks)                                          AS cliques,
-    SUM(likes + comments + shares + reactions + saves)   AS engajamentos,
+    SUM(interactions_real)   AS engajamentos,
     SUM(cost)/NULLIF(
       SUM(CASE WHEN platform = 'linkedin'
                THEN video_completions ELSE video_views END),0) AS cpv,

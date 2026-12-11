@@ -182,8 +182,11 @@ VTRc  = SUM(video_p100) / NULLIF(SUM(impressions), 0) * 100
 CPM   = SUM(cost) / NULLIF(SUM(impressions), 0) * 1000
 CPC   = SUM(cost) / NULLIF(SUM(clicks), 0)
 CTR   = SUM(clicks) / NULLIF(SUM(impressions), 0) * 100
-CPE   = SUM(cost) / NULLIF(SUM(engagements), 0)
-Taxa Eng = SUM(engagements) / NULLIF(SUM(reach), 0) * 100
+CPE   = SUM(cost) / NULLIF(SUM(interactions_real), 0)
+Taxa Eng = SUM(interactions_real) / NULLIF(SUM(impressions), 0) * 100
+-- interactions_real = COALESCE(reactions,0)+COALESCE(comments,0)+COALESCE(shares,0)
+--                    +COALESCE(saves,0)+COALESCE(new_followers,0)
+-- Nunca SUM(likes) nem SUM(engagements). likes é legado no gold.
 ```
 
 ### Disponibilidade por plataforma (gold_platforms_campaigns):

@@ -3,11 +3,25 @@
 // com o catálogo de export (EXPORT_COLUMNS) — as duas cópias de fórmula não podem divergir.
 
 import assert from 'node:assert/strict';
-import { METRICS, isMetricKey, type MetricKey } from '../lib/dashboard';
+import { ENGAGEMENT_PARTS, METRICS, REAL_ENGAGEMENT, isMetricKey, type MetricKey } from '../lib/dashboard';
+import { SYSTEM_PROMPT } from '../lib/agent';
 import { metricValue, buildAchados, type TotalsLite, type DemoRow, type GeoRow } from '../lib/dashboardInsights';
 import { EXPORT_COLUMNS, type ExportRow } from '../lib/dashboardExport';
 
-const zParts = { likes: 0, comments: 0, shares: 0, reactions: 0, saves: 0 };
+const zParts = { reactions: 0, comments: 0, shares: 0, saves: 0, new_followers: 0 };
+
+// interactions_real: reactions + comments + shares + saves + new_followers. likes fica de fora.
+assert.deepEqual(ENGAGEMENT_PARTS.map((p) => p.key), ['reactions', 'comments', 'shares', 'saves', 'new_followers']);
+assert.equal(
+  REAL_ENGAGEMENT,
+  'SUM(COALESCE(reactions, 0) + COALESCE(comments, 0) + COALESCE(shares, 0) + COALESCE(saves, 0) + COALESCE(new_followers, 0))',
+);
+assert.doesNotMatch(REAL_ENGAGEMENT, /\blikes\b/);
+assert.match(SYSTEM_PROMPT, /SUM\(interactions_real\)/);
+assert.match(SYSTEM_PROMPT, /COALESCE\(reactions, 0\) \+ COALESCE\(comments, 0\) \+ COALESCE\(shares, 0\)/);
+assert.match(SYSTEM_PROMPT, /COALESCE\(saves, 0\) \+ COALESCE\(new_followers, 0\)/);
+assert.doesNotMatch(SYSTEM_PROMPT, /SUM\(likes/);
+assert.match(SYSTEM_PROMPT, /NUNCA diga que Meta ou TikTok teve zero seguidores/);
 const row: TotalsLite = { cost: 100, impressions: 1000, reach: 500, clicks: 50, videoViews: 200, engagement: 40 };
 
 // ── fórmulas ──
@@ -55,10 +69,10 @@ const demoBlob = demoOut.map((a) => a.frase).join('\n');
 assert.doesNotMatch(demoBlob, /% do total/, 'razão não deve falar em "% do total"');
 assert.doesNotMatch(demoBlob, /R\$ 0,00/, 'sem CPC zerado espúrio');
 
-// geoAchados de razão: magnitude, sem share
+// geoAchados de razão: magnitude, sem share. O piso da leitura por UF é 10 mil impressões.
 const geo: GeoRow[] = [
-  { uf: 'SP', estado: 'São Paulo', cost: 100, impressions: 1000, reach: 0, clicks: 100, videoViews: 0, engagement: 0 },
-  { uf: 'RJ', estado: 'Rio de Janeiro', cost: 100, impressions: 1000, reach: 0, clicks: 25, videoViews: 0, engagement: 0 },
+  { uf: 'SP', estado: 'São Paulo', cost: 100, impressions: 10_000, reach: 0, clicks: 100, videoViews: 0, engagement: 0 },
+  { uf: 'RJ', estado: 'Rio de Janeiro', cost: 100, impressions: 10_000, reach: 0, clicks: 25, videoViews: 0, engagement: 0 },
 ];
 const geoOut = buildAchados({ tab: 'regiao', metric: 'cpc', regioes: geo });
 const geoBlob = geoOut.map((a) => a.frase).join('\n');

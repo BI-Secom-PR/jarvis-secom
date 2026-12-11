@@ -201,7 +201,7 @@ npm run db:seed
 
 - Multi-select faceted filters (OR within a filter, AND across): platform, network, campaign group, theme (eixo), buying type (CPM/CPC/CPV/CPE) and more
 - Campaign groups: editable text rules (`TERMO [+ TERMO] => Rótulo`) via an admin-only modal, stored in `app_settings`
-- Derived metrics in the selector (CPC, CPV, CPE, VTR, engagement rate); engagement broken down by interaction type (likes + comments + shares + reactions + saves — never the raw `engagements` column)
+- Derived metrics in the selector (CPC, CPV, CPE, VTR, engagement rate); engagement is `interactions_real` (reactions + comments + shares + saves + new followers — never legacy `likes` or the raw `engagements` column)
 - Period shortcuts (7/14/30/90 days), choropleth map with zoom/pan, impressions scatter, video block in the table
 - **Pacing**: cards with editable budgets (`/api/dashboard/budgets`, `/api/dashboard/pacing`), per-campaign and per-ad-group detail, bar colours by progress
 - Ad account / agency filter; a warning (red) when a platform doesn't report the selected metric in the age/gender and region tabs

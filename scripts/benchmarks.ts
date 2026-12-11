@@ -6,7 +6,7 @@
 //   • razões SUM/SUM — nunca média de taxas diárias;
 //   • CPV, VTR e VTRc só sobre linhas que reportam o dado (views>0 / p100>0 / completions>0),
 //     porque zero = a plataforma não reporta, não é fracasso; CPM, CPC e CTR sobre todas;
-//   • CPE = custo / (likes+comments+shares+reactions+saves) — nunca a coluna `engagements`;
+//   • CPE = custo / interactions_real — nunca `likes` (legado) nem a coluna `engagements`;
 //   • Kwai: video_views. LinkedIn: CPV e VTRc por video_completions, VTR(2s) por video_views;
 //   • Amazon e LinkedIn: só linhas em BRL. Pinterest vem como 'USD' mas o valor já é BRL;
 //   • faixas = P25–P75 do KPI por campanha, só campanhas com 1 Mi+ de impressões.
@@ -21,7 +21,7 @@ const UNTIL = arg('until', new Date().toISOString().slice(0, 10));
 const MIN_IMP = Number(arg('min-imp', '10000000'));
 if (!/^\d{4}-\d{2}-\d{2}$/.test(UNTIL) || !Number.isFinite(MIN_IMP)) throw new Error('args inválidos');
 
-const ENG = '(likes+comments+shares+reactions+saves)';
+const ENG = 'interactions_real';
 const WHERE = `date <= '${UNTIL}' AND (platform NOT IN ('amazon_dsp','linkedin') OR cost_currency='BRL')`;
 // LinkedIn usa completions no CPV/VTRc; as demais usam views (CPV) e p100 (VTRc).
 const CPV_N = `CASE WHEN platform='linkedin' THEN video_completions ELSE video_views END`;

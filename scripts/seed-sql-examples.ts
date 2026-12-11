@@ -57,7 +57,7 @@ GROUP BY visual ${VOLUME} ORDER BY vtr DESC;`,
     dims: ['eixo', 'tom'],
     sql: `SELECT tom, COUNT(DISTINCT ad_name) AS pecas,
        SUM(clicks)/NULLIF(SUM(impressions),0)*100 AS ctr,
-       SUM(cost)/NULLIF(SUM(engagements),0) AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0) AS cpe
 FROM gold_campaigns_classified
 WHERE eixo = 'ECO' AND formato = 'VIDEO' AND tom IS NOT NULL AND ${DATE_FLOOR}
 GROUP BY tom HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY ctr DESC;`,
@@ -66,8 +66,8 @@ GROUP BY tom HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY ctr DESC;`,
     question: 'Qual tom de mensagem tem melhor engajamento nos conteúdos de Trabalho?',
     dims: ['eixo', 'tom'],
     sql: `SELECT tom, COUNT(DISTINCT ad_name) AS pecas,
-       SUM(engagements)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj,
-       SUM(cost)/NULLIF(SUM(engagements),0) AS cpe
+       SUM(interactions_real)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj,
+       SUM(cost)/NULLIF(SUM(interactions_real),0) AS cpe
 FROM gold_campaigns_classified
 WHERE eixo = 'TRB' AND formato = 'VIDEO' AND tom IS NOT NULL AND ${DATE_FLOOR}
 GROUP BY tom HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY taxa_engaj DESC;`,
@@ -143,7 +143,7 @@ ORDER BY FIELD(segundagem,'6S','15S','30S','60S','90S','L');`,
     dims: ['formato', 'tom'],
     sql: `SELECT tom, COUNT(DISTINCT ad_name) AS pecas,
        SUM(clicks)/NULLIF(SUM(impressions),0)*100 AS ctr,
-       SUM(cost)/NULLIF(SUM(engagements),0) AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0) AS cpe
 FROM gold_campaigns_classified
 WHERE formato = 'CARROSSEL' AND tom IS NOT NULL AND ${DATE_FLOOR}
 GROUP BY tom HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY ctr DESC;`,
@@ -182,7 +182,7 @@ GROUP BY target_age HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY vtr DESC;`,
     question: 'O Bolsa Família engaja mais em qual segmentação geográfica?',
     dims: ['programa', 'target_geo'],
     sql: `SELECT target_geo, COUNT(DISTINCT ad_name) AS pecas,
-       SUM(engagements)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj
+       SUM(interactions_real)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj
 FROM gold_campaigns_classified
 WHERE programa = 'BF' AND target_geo IS NOT NULL AND ${DATE_FLOOR}
 GROUP BY target_geo HAVING SUM(impressions) >= 10000 ORDER BY taxa_engaj DESC;`,
@@ -192,7 +192,7 @@ GROUP BY target_geo HAVING SUM(impressions) >= 10000 ORDER BY taxa_engaj DESC;`,
     dims: ['porta_voz', 'dark_feed'],
     sql: `SELECT porta_voz, dark_feed, COUNT(DISTINCT ad_name) AS pecas,
        SUM(video_views)/NULLIF(SUM(impressions),0)*100 AS vtr,
-       SUM(cost)/NULLIF(SUM(engagements),0) AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0) AS cpe
 FROM gold_campaigns_classified
 WHERE porta_voz IN ('INFLU','OFF') AND dark_feed IS NOT NULL AND formato = 'VIDEO' AND ${DATE_FLOOR}
 GROUP BY porta_voz, dark_feed HAVING COUNT(DISTINCT ad_name) >= 3;`,
@@ -202,7 +202,7 @@ GROUP BY porta_voz, dark_feed HAVING COUNT(DISTINCT ad_name) >= 3;`,
     dims: ['tom', 'target_gender'],
     sql: `SELECT tom, COUNT(DISTINCT ad_name) AS pecas,
        SUM(video_views)/NULLIF(SUM(impressions),0)*100 AS vtr,
-       SUM(engagements)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj
+       SUM(interactions_real)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj
 FROM gold_campaigns_classified
 WHERE target_gender = 'M' AND formato = 'VIDEO' AND tom IS NOT NULL AND ${DATE_FLOOR}
 GROUP BY tom HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY vtr DESC;`,
@@ -242,7 +242,7 @@ GROUP BY YEARWEEK(date, 3) ORDER BY semana;`,
     dims: ['programa', 'eixo'],
     sql: `SELECT eixo, COUNT(DISTINCT ad_name) AS pecas,
        SUM(clicks)/NULLIF(SUM(impressions),0)*100 AS ctr,
-       SUM(cost)/NULLIF(SUM(engagements),0) AS cpe
+       SUM(cost)/NULLIF(SUM(interactions_real),0) AS cpe
 FROM gold_campaigns_classified
 WHERE programa = 'E61' AND formato = 'VIDEO' AND eixo IS NOT NULL AND ${DATE_FLOOR}
 GROUP BY eixo HAVING COUNT(DISTINCT ad_name) >= 3 ORDER BY ctr DESC;`,
@@ -343,7 +343,7 @@ GROUP BY DATE_FORMAT(date,'%Y-%m') ORDER BY mes;`,
     question: 'Qual formato de peça tem o menor custo por engajamento?',
     dims: ['formato'],
     sql: `SELECT formato, COUNT(DISTINCT ad_name) AS pecas,
-       SUM(cost)/NULLIF(SUM(engagements),0) AS cpe,
+       SUM(cost)/NULLIF(SUM(interactions_real),0) AS cpe,
        SUM(cost)/NULLIF(SUM(impressions),0)*1000 AS cpm
 FROM gold_campaigns_classified
 WHERE formato IS NOT NULL AND ${DATE_FLOOR}
@@ -487,7 +487,7 @@ ORDER BY vtr DESC;`,
     question: 'Qual faixa etária engaja mais com o tema Economia?',
     dims: ['eixo', 'demografia'],
     sql: `SELECT platform, age, SUM(impressions) AS impressoes,
-       SUM(engagements)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj,
+       SUM(interactions_real)/NULLIF(SUM(impressions),0)*100 AS taxa_engaj,
        SUM(cost) AS investimento
 FROM gold_age_gender_classified
 WHERE eixo = 'ECO' AND age IS NOT NULL AND ${DATE_FLOOR}
