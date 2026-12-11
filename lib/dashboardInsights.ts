@@ -588,7 +588,7 @@ function caveats(plats: NamedRow[], totals: TotalsLite, metric: MetricKey): Acha
   if (totals.impressions && !totals.engagement && o.key === 'engagement') {
     out.push({
       tipo: 'caveat', bloco: 'plataformas',
-      frase: 'Nenhuma interação social no recorte: as plataformas presentes não reportam curtidas, comentários ou compartilhamentos.',
+        frase: 'Nenhuma interação social no recorte: as plataformas presentes não reportam reações, comentários, compartilhamentos, salvamentos ou novos seguidores.',
     });
   }
   return out;

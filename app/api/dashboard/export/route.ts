@@ -36,8 +36,8 @@ const rowOf = (r: Record<string, unknown>): ExportRow => ({
   estado: String(r.region_name ?? ''),
   cost: n(r.cost), impressions: n(r.impressions), reach: n(r.reach), clicks: n(r.clicks),
   video_views: n(r.video_views), engagement: n(r.engagement),
-  likes: n(r.likes), comments: n(r.comments), shares: n(r.shares),
-  reactions: n(r.reactions), saves: n(r.saves),
+  reactions: n(r.reactions), comments: n(r.comments), shares: n(r.shares),
+  saves: n(r.saves), new_followers: n(r.new_followers),
   p25: n(r.p25), p50: n(r.p50), p75: n(r.p75), p95: n(r.p95), p100: n(r.p100),
   completions: n(r.completions),
 });

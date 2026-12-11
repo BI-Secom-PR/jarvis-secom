@@ -99,25 +99,30 @@ export function previousWindow(f: DashboardFilters): { from: string; to: string 
 
 // ── Métricas ──────────────────────────────────────────────────────────────
 // `engagements` is NOT usable: the platforms fill it with wildly different
-// definitions (40,3 mi against 380 k of real interactions in the same window),
-// so every engagement number here is the sum of the real actions instead.
+// definitions (40,3 mi against 380 k of real interactions in the same window).
+// `likes` is legacy on gold (Meta mixes FB Page Likes with post likes) and is
+// excluded. interactions_real = reactions + comments + shares + saves + new_followers.
+// COALESCE each term: new_followers is NULL where there is no source, and
+// NULL + n would drop the whole row from the SUM.
 
-/** Componentes reais do engajamento. A ordem é a da pilha e a das colunas.
- *  Cobertura desigual por plataforma: `reactions` só vem do Facebook e `saves`
- *  do Facebook + Pinterest, então boa parte dos filtros zera as duas — a UI
- *  esconde a parte que é zero na janela inteira. */
+/** Componentes de interactions_real. A ordem é a da pilha e a das colunas.
+ *  reactions já consolida curtida/reação de post (Meta post_reaction;
+ *  TikTok/Kwai/LinkedIn likes). new_followers é NULL sem fonte — no breakdown
+ *  só o Kwai preenche. A UI esconde a parte que é zero na janela inteira. */
+const engagementTerm = (key: string) => `COALESCE(${key}, 0)`;
+
 export const ENGAGEMENT_PARTS = [
-  { key: 'likes',     label: 'Curtidas' },
-  { key: 'comments',  label: 'Comentários' },
-  { key: 'shares',    label: 'Compart.' },
-  { key: 'reactions', label: 'Reações' },
-  { key: 'saves',     label: 'Salvos' },
+  { key: 'reactions',     label: 'Reações' },
+  { key: 'comments',      label: 'Comentários' },
+  { key: 'shares',        label: 'Compart.' },
+  { key: 'saves',         label: 'Salvos' },
+  { key: 'new_followers', label: 'Seguidores' },
 ] as const;
 
 export type EngagementPartKey = (typeof ENGAGEMENT_PARTS)[number]['key'];
 
 // Derivado da lista para que o total e as partes não possam divergir.
-export const REAL_ENGAGEMENT = `SUM(${ENGAGEMENT_PARTS.map((p) => p.key).join(' + ')})`;
+export const REAL_ENGAGEMENT = `SUM(${ENGAGEMENT_PARTS.map((p) => engagementTerm(p.key)).join(' + ')})`;
 
 export type MetricKey =
   | 'investimento' | 'impressoes' | 'alcance' | 'cliques' | 'visualizacoes' | 'engajamento' | 'ctr'
@@ -155,7 +160,7 @@ export const METRIC_SELECT = `
   SUM(clicks)        AS clicks,
   SUM(video_views)   AS video_views,
   ${REAL_ENGAGEMENT} AS engagement,
-  ${ENGAGEMENT_PARTS.map((p) => `SUM(${p.key}) AS ${p.key}`).join(',\n  ')}`;
+  ${ENGAGEMENT_PARTS.map((p) => `SUM(${engagementTerm(p.key)}) AS ${p.key}`).join(',\n  ')}`;
 
 /** Video quartiles — the block the Oracle table carries, as counts, not rates.
     Coverage is uneven: p25-p100 come from Meta, TikTok, GloboAds, Pinterest and
@@ -322,7 +327,7 @@ const SUM_SQL: Record<string, string> = {
   cost: 'SUM(cost)', impressions: 'SUM(impressions)', clicks: 'SUM(clicks)',
   videoViews: 'SUM(video_views)', engagement: REAL_ENGAGEMENT,
   // Zero aqui é "a plataforma não reporta" (traço na tela): vai para o fim.
-  ...Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, `NULLIF(SUM(${p.key}), 0)`])),
+  ...Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, `NULLIF(SUM(${engagementTerm(p.key)}), 0)`])),
   p25: 'NULLIF(SUM(video_p25), 0)', p50: 'NULLIF(SUM(video_p50), 0)', p75: 'NULLIF(SUM(video_p75), 0)',
   p95: 'NULLIF(SUM(video_p95), 0)', p100: 'NULLIF(SUM(video_p100), 0)',
   completions: 'NULLIF(SUM(video_completions), 0)',
