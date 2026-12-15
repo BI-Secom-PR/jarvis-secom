@@ -12,12 +12,12 @@ Benchmarks baseados nos dados reais de campanhas SECOM. Fonte primária: gold DB
 | **CPVc** | Custo por Visualização Completa | `SUM(cost) / SUM(viz. completas)` |
 | **CPM** | Custo por Mil Impressões | `SUM(cost) / SUM(impressões) × 1000` |
 | **CPC** | Custo por Clique | `SUM(cost) / SUM(cliques totais)` |
-| **CPE** | Custo por Engajamento | `SUM(cost) / SUM(engajamento)` |
+| **CPE** | Custo por Engajamento | `SUM(cost) / SUM(interactions_real)` |
 | **CPA** | Custo por Aquisição | `SUM(cost) / SUM(conversão)` |
 | **CTR** | Taxa de Cliques | `SUM(cliques) / SUM(impressões) × 100` |
 | **VTRc** | Taxa de Visualização Completa | `SUM(viz. completas) / SUM(impressões) × 100` |
 | **VTR** | Taxa de Visualização | `SUM(vizualizações) / SUM(impressões) × 100` |
-| **Taxa Eng.** | Taxa de Engajamento | `SUM(engajamento) / SUM(alcance) × 100` |
+| **Taxa Eng.** | Taxa de Engajamento | `SUM(interactions_real) / SUM(impressions) × 100` |
 | **Frequência** | Frequência média | `SUM(impressões) / SUM(alcance)` |
 
 ---
@@ -184,9 +184,16 @@ CPC   = SUM(cost) / NULLIF(SUM(clicks), 0)
 CTR   = SUM(clicks) / NULLIF(SUM(impressions), 0) * 100
 CPE   = SUM(cost) / NULLIF(SUM(interactions_real), 0)
 Taxa Eng = SUM(interactions_real) / NULLIF(SUM(impressions), 0) * 100
--- interactions_real = COALESCE(reactions,0)+COALESCE(comments,0)+COALESCE(shares,0)
---                    +COALESCE(saves,0)+COALESCE(new_followers,0)
--- Nunca SUM(likes) nem SUM(engagements). likes é legado no gold.
+-- ENGAJAMENTO REAL = interactions_real nas views *_classified.
+-- Definição: COALESCE(reactions,0)+COALESCE(comments,0)+COALESCE(shares,0)
+--            +COALESCE(saves,0)+COALESCE(new_followers,0)
+-- reactions é a coluna Reações (reação de post já consolidada).
+-- Nunca SUM(engagements): as plataformas preenchem essa coluna com definições incompatíveis.
+-- new_followers e profile_visits são BIGINT NULL. NULL = não reportado: exibir "—", nunca 0.
+-- Em breakdowns (região, idade, gênero) só o Kwai preenche; totais de Meta e TikTok
+-- vêm de gold_campaigns_classified.
+-- Compatível antes e depois do DROP da coluna legada de engajamento nas tabelas
+-- gold_platforms_*: este texto e o app não a selecionam. Deploy primeiro; DROP depois.
 ```
 
 ### Disponibilidade por plataforma (gold_platforms_campaigns):

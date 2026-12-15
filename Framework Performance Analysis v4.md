@@ -318,7 +318,7 @@ Siga esta hierarquia:
 | CPE | Custo por engajamento | Todos |
 | CPCV | Custo por visualização completa | Vídeo |
 | CPEC | Custo por escuta completa | Spot, Audio, Jingle |
-| Engajamento | Curtidas \+ comentários \+ compartilhamentos | Social (Card, Vídeo, Carrossel) |
+| Engajamento | Reações \+ comentários \+ compartilhamentos \+ salvos \+ novos seguidores (`interactions_real`) | Social (Card, Vídeo, Carrossel) |
 | Taxa de engajamento | Engajamento ÷ alcance | Social |
 | VTR | % que assistiu o vídeo | Vídeo, Bumper, Storie |
 | Retenção | % do vídeo assistido (3s, 6s, 15s, 30s) | Vídeo |

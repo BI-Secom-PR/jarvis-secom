@@ -100,15 +100,16 @@ export function previousWindow(f: DashboardFilters): { from: string; to: string 
 // ── Métricas ──────────────────────────────────────────────────────────────
 // `engagements` is NOT usable: the platforms fill it with wildly different
 // definitions (40,3 mi against 380 k of real interactions in the same window).
-// `likes` is legacy on gold (Meta mixes FB Page Likes with post likes) and is
-// excluded. interactions_real = reactions + comments + shares + saves + new_followers.
-// COALESCE each term: new_followers is NULL where there is no source, and
-// NULL + n would drop the whole row from the SUM.
+// ENGAJAMENTO REAL = reactions + comments + shares + saves + new_followers.
+// COALESCE each term inside the total: new_followers is NULL where the
+// platform did not report it, and NULL + n would drop the whole row.
+// Nas views *_classified o total já está em interactions_real — use a coluna.
 
 /** Componentes de interactions_real. A ordem é a da pilha e a das colunas.
- *  reactions já consolida curtida/reação de post (Meta post_reaction;
- *  TikTok/Kwai/LinkedIn likes). new_followers é NULL sem fonte — no breakdown
- *  só o Kwai preenche. A UI esconde a parte que é zero na janela inteira. */
+ *  reactions (rótulo Reações) já consolida a reação de post (Meta post_reaction;
+ *  TikTok e LinkedIn no grão de campanha; Kwai em todos os grãos).
+ *  new_followers é BIGINT NULL: NULL = não reportado. No breakdown só o Kwai
+ *  preenche; Meta e TikTok ficam NULL, nunca 0. */
 const engagementTerm = (key: string) => `COALESCE(${key}, 0)`;
 
 export const ENGAGEMENT_PARTS = [
@@ -121,14 +122,47 @@ export const ENGAGEMENT_PARTS = [
 
 export type EngagementPartKey = (typeof ENGAGEMENT_PARTS)[number]['key'];
 
-// Derivado da lista para que o total e as partes não possam divergir.
-export const REAL_ENGAGEMENT = `SUM(${ENGAGEMENT_PARTS.map((p) => engagementTerm(p.key)).join(' + ')})`;
+/** Definição termo a termo. Não referencia coluna que o DROP vai remover. */
+export const ENGAGEMENT_EXPR = ENGAGEMENT_PARTS.map((p) => engagementTerm(p.key)).join(' + ');
+
+/** Soma do total nas tabelas gold_platforms_* (a fórmula explícita). */
+export const REAL_ENGAGEMENT = `SUM(${ENGAGEMENT_EXPR})`;
+
+/** Views classificadas já trazem a definição pronta. */
+export function usesInteractionsReal(table: string): boolean {
+  return table.includes('_classified');
+}
+
+export function engagementTotalSql(table: string): string {
+  return usesInteractionsReal(table) ? 'SUM(interactions_real)' : REAL_ENGAGEMENT;
+}
+
+/** new_followers e profile_visits: NULL = não reportado.
+ *  Breakdowns (região, idade/gênero) só têm fonte no Kwai — Meta e TikTok
+ *  não entram como 0. Totais dessas plataformas vêm do grão de campanha. */
+export function nullableMetricSql(column: 'new_followers' | 'profile_visits', table: string): string {
+  if (/regions|age_gender/.test(table)) {
+    return `SUM(CASE WHEN platform = 'kwai' THEN ${column} END)`;
+  }
+  return `SUM(${column})`;
+}
+
+function partSelect(key: string, table: string): string {
+  if (key === 'new_followers') return `${nullableMetricSql('new_followers', table)} AS ${key}`;
+  return `SUM(${engagementTerm(key)}) AS ${key}`;
+}
+
+/** Soma que preserva "não reportado": null+null continua null; null+n = n. */
+export function sumNullable(a: number | null, b: number | null): number | null {
+  if (a == null && b == null) return null;
+  return (a ?? 0) + (b ?? 0);
+}
 
 export type MetricKey =
   | 'investimento' | 'impressoes' | 'alcance' | 'cliques' | 'visualizacoes' | 'engajamento' | 'ctr'
   | 'cpc' | 'cpv' | 'cpe' | 'vtr' | 'tx_eng';
 
-// `sql` é histórico e opcional — nada consome (o SELECT é o METRIC_SELECT fixo e as
+// `sql` é histórico e opcional — nada consome (o SELECT é metricSelect e as
 // razões se calculam no cliente, ver metricValue). Métricas derivadas nem o têm.
 type MetricDef = { label: string; sql?: string; kind: 'currency' | 'count' | 'pct' };
 
@@ -152,15 +186,19 @@ export function isMetricKey(v: unknown): v is MetricKey {
   return typeof v === 'string' && Object.prototype.hasOwnProperty.call(METRICS, v);
 }
 
-/** SELECT list every aggregate query shares. */
-export const METRIC_SELECT = `
+/** SELECT list every aggregate query shares.
+ *  `table` decide o total (interactions_real nas views classificadas) e se
+ *  new_followers fica restrito ao Kwai. */
+export function metricSelect(table: string): string {
+  return `
   SUM(cost)          AS cost,
   SUM(impressions)   AS impressions,
   SUM(reach)         AS reach,
   SUM(clicks)        AS clicks,
   SUM(video_views)   AS video_views,
-  ${REAL_ENGAGEMENT} AS engagement,
-  ${ENGAGEMENT_PARTS.map((p) => `SUM(${engagementTerm(p.key)}) AS ${p.key}`).join(',\n  ')}`;
+  ${engagementTotalSql(table)} AS engagement,
+  ${ENGAGEMENT_PARTS.map((p) => partSelect(p.key, table)).join(',\n  ')}`;
+}
 
 /** Video quartiles — the block the Oracle table carries, as counts, not rates.
     Coverage is uneven: p25-p100 come from Meta, TikTok, GloboAds, Pinterest and
@@ -314,34 +352,52 @@ export const RANK_MIN_IMPRESSIONS = 10_000;
 
 const ratio = (a: string, b: string) => `${a} / NULLIF(${b}, 0)`;
 const COST_OR_NULL = 'NULLIF(SUM(cost), 0)';
-const RATE_SQL: Record<string, string> = {
-  cpm: ratio(COST_OR_NULL, 'SUM(impressions)'),
-  cpc: ratio(COST_OR_NULL, 'SUM(clicks)'),
-  ctr: ratio('SUM(clicks)', 'SUM(impressions)'),
-  cpe: ratio(COST_OR_NULL, REAL_ENGAGEMENT),
-  txeng: ratio(REAL_ENGAGEMENT, 'SUM(impressions)'),
-  cpv: ratio(COST_OR_NULL, 'SUM(video_views)'),
-  vtr: ratio('SUM(video_views)', 'SUM(impressions)'),
-};
-const SUM_SQL: Record<string, string> = {
-  cost: 'SUM(cost)', impressions: 'SUM(impressions)', clicks: 'SUM(clicks)',
-  videoViews: 'SUM(video_views)', engagement: REAL_ENGAGEMENT,
-  // Zero aqui é "a plataforma não reporta" (traço na tela): vai para o fim.
-  ...Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, `NULLIF(SUM(${engagementTerm(p.key)}), 0)`])),
-  p25: 'NULLIF(SUM(video_p25), 0)', p50: 'NULLIF(SUM(video_p50), 0)', p75: 'NULLIF(SUM(video_p75), 0)',
-  p95: 'NULLIF(SUM(video_p95), 0)', p100: 'NULLIF(SUM(video_p100), 0)',
-  completions: 'NULLIF(SUM(video_completions), 0)',
-};
+const RATE_KEYS = new Set(['cpm', 'cpc', 'ctr', 'cpe', 'txeng', 'cpv', 'vtr']);
 
-export const isRateKey = (key: string): boolean => Object.prototype.hasOwnProperty.call(RATE_SQL, key);
+function orderMaps(table: string): { rate: Record<string, string>; sum: Record<string, string> } {
+  const eng = engagementTotalSql(table);
+  const partOrder = (key: string) =>
+    key === 'new_followers'
+      ? `NULLIF(${nullableMetricSql('new_followers', table)}, 0)`
+      : `NULLIF(SUM(${engagementTerm(key)}), 0)`;
+  return {
+    rate: {
+      cpm: ratio(COST_OR_NULL, 'SUM(impressions)'),
+      cpc: ratio(COST_OR_NULL, 'SUM(clicks)'),
+      ctr: ratio('SUM(clicks)', 'SUM(impressions)'),
+      cpe: ratio(COST_OR_NULL, eng),
+      txeng: ratio(eng, 'SUM(impressions)'),
+      cpv: ratio(COST_OR_NULL, 'SUM(video_views)'),
+      vtr: ratio('SUM(video_views)', 'SUM(impressions)'),
+    },
+    sum: {
+      cost: 'SUM(cost)', impressions: 'SUM(impressions)', clicks: 'SUM(clicks)',
+      videoViews: 'SUM(video_views)', engagement: eng,
+      // Zero / não reportado vai para o fim (traço na tela).
+      ...Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, partOrder(p.key)])),
+      p25: 'NULLIF(SUM(video_p25), 0)', p50: 'NULLIF(SUM(video_p50), 0)', p75: 'NULLIF(SUM(video_p75), 0)',
+      p95: 'NULLIF(SUM(video_p95), 0)', p100: 'NULLIF(SUM(video_p100), 0)',
+      completions: 'NULLIF(SUM(video_completions), 0)',
+    },
+  };
+}
+
+export const isRateKey = (key: string): boolean => RATE_KEYS.has(key);
 
 /** ORDER BY (e piso de volume) da coluna clicada; `null` = coluna ou direção desconhecida.
- *  Só devolve texto desta whitelist — `key`/`dir` do cliente nunca entram no SQL. */
-export function tableOrder(key: unknown, dir: unknown, dim: string): { orderBy: string; minImpressions: number } | null {
+ *  Só devolve texto desta whitelist — `key`/`dir` do cliente nunca entram no SQL.
+ *  `table` alinha o total com metricSelect (interactions_real nas views classificadas). */
+export function tableOrder(
+  key: unknown,
+  dir: unknown,
+  dim: string,
+  table = 'gold_platforms_campaigns',
+): { orderBy: string; minImpressions: number } | null {
   if (typeof key !== 'string' || (dir !== 'asc' && dir !== 'desc')) return null;
+  const { rate, sum } = orderMaps(table);
   const text: Record<string, string> = { platform: 'platform', network: 'network', nome: dim };
   const has = (o: Record<string, string>) => Object.prototype.hasOwnProperty.call(o, key);
-  const expr = has(RATE_SQL) ? RATE_SQL[key] : has(SUM_SQL) ? SUM_SQL[key] : has(text) ? text[key] : null;
+  const expr = has(rate) ? rate[key] : has(sum) ? sum[key] : has(text) ? text[key] : null;
   if (!expr) return null;
   return {
     orderBy: `(${expr}) IS NULL, ${expr} ${dir === 'asc' ? 'ASC' : 'DESC'}, SUM(cost) DESC`,

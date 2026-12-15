@@ -9,7 +9,7 @@ export type ExportDataset = 'campanhas' | 'anuncios' | 'demografia' | 'regiao';
 
 /** Uma linha agregada, já normalizada pela rota. Dimensões que não existem no
  *  conjunto simplesmente vêm vazias — a coluna nem é oferecida. */
-export type ExportRow = Record<EngagementPartKey, number> & {
+export type ExportRow = Record<EngagementPartKey, number | null> & {
   platform: string; campanha: string; anuncio: string;
   faixa: string; gender: string; uf: string; estado: string;
   cost: number; impressions: number; reach: number; clicks: number;
@@ -57,7 +57,12 @@ export const EXPORT_COLUMNS = {
   ctr:        { label: 'CTR (%)',       value: (r) => div(r.clicks, r.impressions) * 100, requires: ['clicks', 'impressions'] },
   engagement: { label: 'Engajamento',   value: (r) => r.engagement,  requires: ['engagement'] },
   ...(Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [
-    p.key, { label: p.label, value: (r: ExportRow) => r[p.key], requires: [p.key] },
+    p.key, {
+      label: p.label,
+      // new_followers NULL = não reportado. Não vira 0 na planilha.
+      value: (r: ExportRow) => (p.key === 'new_followers' ? (r[p.key] == null ? '—' : r[p.key]) : (r[p.key] ?? 0)),
+      requires: [p.key],
+    },
   ])) as Record<EngagementPartKey, ColDef>),
   cpe:        { label: 'CPE',           value: (r) => div(r.cost, r.engagement), requires: ['cost', 'engagement'] },
   tx_eng:     { label: 'Tx. Eng. (%)',  value: (r) => div(r.engagement, r.impressions) * 100, requires: ['engagement', 'impressions'] },

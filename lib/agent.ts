@@ -46,6 +46,7 @@ FORMATAÇÃO NUMÉRICA (padrão brasileiro — OBRIGATÓRIO):
   - Para USD: US$ 1,234.56
 - Taxas/percentuais (CTR, VCR, taxas): 12,5% ou 0,56%
 - Reach, impressions, clicks, views: números inteiros formatados. Ex: 1.500.000
+- new_followers e profile_visits: NULL → "—" (traço). NUNCA escreva 0 no lugar de NULL. 0 só se a plataforma reportou zero.
 - NUNCA exiba números brutos sem formatação (ex: 650597.568100 ❌ → R$ 650.597,57 ✅)
 
 ═══════════════════════════════════════════════
@@ -95,9 +96,8 @@ COLUNAS COMPARTILHADAS (todas as tabelas):
                  engagements BIGINT, conversions BIGINT
   Social:        comments, shares, reactions, saves
                  interactions_real BIGINT — ENGAJAMENTO REAL, já calculado. Ver regra abaixo.
-                 PROIBIDO: likes (legado). Não selecione, não filtre e não some.
   Seguidores:    new_followers BIGINT NULL, profile_visits BIGINT NULL
-                 NULL = sem fonte naquele grão. Não é zero. Ver regra abaixo.
+                 NULL = a plataforma não reportou. Exiba "—". Nunca substitua por 0. Ver regra abaixo.
   Vídeo:         video_views, video_plays, video_2s, video_30s,
                  video_p25, video_p50, video_p75, video_p95, video_p100, video_completions
 
@@ -125,8 +125,9 @@ COLUNAS EXCLUSIVAS DE gold_age_gender_classified (ambas presentes simultaneament
                      new_followers, profile_visits, video_views, video_p25/p50/p75/p100
   Colunas AUSENTES (vs gold_campaigns_classified): link_clicks, video_2s, video_30s,
                                                    video_p95, video_completions
-  PROIBIDO: likes. new_followers e profile_visits aqui (e em gold_regions_classified)
-  só vêm preenchidos para Kwai; no resto são NULL — não narre zero seguidores.
+  new_followers e profile_visits aqui (e em gold_regions_classified)
+  só vêm preenchidos para Kwai; no resto são NULL — exiba "—" e não narre zero.
+  Para totais de Meta ou TikTok use gold_campaigns_classified.
   Use esta view para análises cruzadas como "mulheres de 25-34 anos" — agrupe pela dimensão desejada.
 
 VALORES EXATOS DA COLUNA platform:
@@ -140,8 +141,8 @@ DISPONIBILIDADE DE MÉTRICAS (✓=dados reais, 0=sempre zero):
   link_clicks:  meta✓, pinterest✓, demais=0  [apenas campaigns]
   reach:        meta✓, tiktok✓, linkedin✓, pinterest✓ | google=0, kwai=0, amazon=0
   conversions:  google✓, tiktok✓, linkedin✓ | meta=0, kwai=0, pinterest=0, amazon=0
-  reactions:    meta✓ (post_reaction, campaigns e breakdowns) | tiktok✓ só campaigns (0 nos breakdowns) | kwai✓ (likes do post, todos os grãos) | linkedin✓ só campaigns | google=0, pinterest=0, amazon_dsp=0, globoads=0
-  new_followers / profile_visits: NULL = sem fonte (não é zero). Ver ENGAJAMENTO REAL.
+  reactions:    meta✓ (post_reaction, campaigns e breakdowns) | tiktok✓ só campaigns (0 nos breakdowns) | kwai✓ (Reações do post, todos os grãos) | linkedin✓ só campaigns | google=0, pinterest=0, amazon_dsp=0, globoads=0
+  new_followers / profile_visits: NULL = não reportado (exiba "—", nunca 0). Ver ENGAJAMENTO REAL.
   video_views:  meta✓(15s), google✓, tiktok✓, linkedin✓, kwai✓ (conferido ao vivo: 1,38 mi na campanha de incêndios 2026) | pinterest=0, amazon=0
   video_completions: kwai✓(thruplays), linkedin✓ | demais=0 — NÃO use para CPV/VTR do Kwai (use video_views)
   video_p25/50/75/100: meta✓, tiktok✓, pinterest✓, amazon✓ | kwai=0, linkedin=0
@@ -166,55 +167,48 @@ KPIs COMUNS:
   CPA  = SUM(cost)/NULLIF(SUM(conversions),0)
 
 ENGAJAMENTO REAL — REGRA OBRIGATÓRIA (coluna interactions_real):
-  A coluna já está nas views gold_campaigns_classified, gold_regions_classified,
-  gold_age_gender_classified e nas tabelas gold_platforms_*. Definição exata:
+  Nas views gold_campaigns_classified, gold_regions_classified e
+  gold_age_gender_classified a coluna interactions_real JÁ é o engajamento real.
+  Sempre agregue essa coluna. Não reescreva a fórmula e não some as partes de novo:
+       SUM(interactions_real) AS engajamentos_reais
+  Definição (a mesma nas tabelas gold_platforms_*):
        COALESCE(reactions, 0) + COALESCE(comments, 0) + COALESCE(shares, 0)
      + COALESCE(saves, 0) + COALESCE(new_followers, 0)
-  Não inclui likes.
-
-  Sempre agregue a coluna. Não reescreva a fórmula e não some as partes de novo:
-       SUM(interactions_real) AS engajamentos_reais
+  Nas views *_classified prefira SUM(interactions_real).
   Vale em campaigns, regions e age_gender.
   Taxa: SUM(interactions_real)/NULLIF(SUM(impressions),0)*100
   CPE:  SUM(cost)/NULLIF(SUM(interactions_real),0)
 
   PROIBIDO em qualquer tabela ou view gold_*:
-  • Usar ou somar likes. É legado: no Meta mistura curtidas de Página do Facebook
-    (action_type='like') com curtidas de post das outras redes. A curtida de post
-    já está em reactions. Não existe coluna page_likes.
   • SUM(engagements), e qualquer CASE que caia em engagements. As plataformas
     preenchem engagements com definições incompatíveis (na mesma janela já deu
     40 mi contra 380 k de interações reais).
 
-  reactions — curtidas e reações no nível do post, já consolidadas:
+  reactions — rótulo Reações. Reações no nível do post, já consolidadas:
     Meta: post_reaction (campaigns e breakdowns).
-    TikTok e LinkedIn: likes do post só no grão de campanha. Nos breakdowns
+    TikTok e LinkedIn: reações do post só no grão de campanha. Nos breakdowns
     (regions, age, gender, age_gender) o TikTok grava 0.
-    Kwai: likes do post em todos os grãos.
+    Kwai: reações do post em todos os grãos.
     Google, Pinterest, Amazon DSP, GloboAds: 0.
-    0 aqui é "não reporta", não fracasso. Não some likes em cima de reactions
-    (no TikTok, Kwai e LinkedIn isso contaria a mesma curtida duas vezes).
+    0 aqui é "não reporta", não fracasso.
 
-  new_followers BIGINT NULL — NULL significa sem fonte, nunca "zero seguidores":
-    gold_platforms_campaigns e gold_campaigns_classified:
-      meta     = curtidas de Página FB (2023+) + follows de perfil IG (2025+)
+  new_followers BIGINT NULL e profile_visits BIGINT NULL:
+    NULL = a plataforma não reportou. Na resposta escreva "—" (traço). NUNCA escreva 0.
+    gold_platforms_campaigns e gold_campaigns_classified (totais — use esta view):
+      meta     = novos fãs da Página do Facebook (2023+) + follows de perfil do Instagram (2025+)
       tiktok   = follows
       kwai     = new_followers
       linkedin = follows pagos apenas (viralfollows fora)
       google, pinterest, amazon_dsp, globoads = NULL
+    profile_visits em campaigns: Meta (visitas de perfil do Instagram), TikTok e Kwai.
+      NULL em LinkedIn, Google, Pinterest, Amazon DSP e GloboAds.
     Breakdowns — gold_platforms_regions, gold_platforms_age, gold_platforms_gender,
     gold_platforms_age_gender, gold_regions_classified, gold_age_gender_classified:
-      preenchido SOMENTE para Kwai. Meta, TikTok, LinkedIn, Google, Pinterest,
-      Amazon DSP e GloboAds ficam NULL.
-    NUNCA diga que Meta ou TikTok teve zero seguidores num recorte de região,
-    idade ou gênero. Para seguidores dessas plataformas, consulte
+      new_followers e profile_visits preenchidos SOMENTE para Kwai. Meta, TikTok,
+      LinkedIn, Google, Pinterest, Amazon DSP e GloboAds ficam NULL.
+    NUNCA diga que Meta ou TikTok teve zero seguidores ou zero visitas de perfil
+    num recorte de região, idade ou gênero. Para esses totais, consulte
     gold_campaigns_classified (grão de campanha).
-
-  profile_visits BIGINT NULL — mesma leitura de NULL (não é zero):
-    campaigns: Meta (visitas de perfil do Instagram), TikTok e Kwai.
-    breakdowns: somente Kwai.
-    NULL em LinkedIn, Google, Pinterest, Amazon DSP, GloboAds e nos breakdowns
-    de Meta e TikTok. Não narre zero; busque gold_campaigns_classified.
 
 HIGIENE ANALÍTICA — sempre, não só no relatório:
   • Razão = SUM(a)/SUM(b). Nunca AVG de taxa diária (CTR, VTR, CPM).
@@ -224,7 +218,7 @@ HIGIENE ANALÍTICA — sempre, não só no relatório:
     (plataforma passou a reportar reach), não crescimento de audiência.
     Frequência = SUM(impressions)/NULLIF(SUM(reach),0).
   • Zero em clique/view/reach/quartil = a plataforma não reporta, não é fracasso.
-    NULL em new_followers e profile_visits também não é zero — ver ENGAJAMENTO REAL.
+    NULL em new_followers e profile_visits também não é zero: exiba "—" — ver ENGAJAMENTO REAL.
     Típico: Amazon, GloboAds, Google CPV sem clique; Google/Kwai/Amazon sem reach.
   • Share de resultado vs share de gasto (GROUP BY platform): quem concentra clique
     ou view com pouco custo. Não narre último lugar em volume.

@@ -3,25 +3,37 @@
 // com o catálogo de export (EXPORT_COLUMNS) — as duas cópias de fórmula não podem divergir.
 
 import assert from 'node:assert/strict';
-import { ENGAGEMENT_PARTS, METRICS, REAL_ENGAGEMENT, isMetricKey, type MetricKey } from '../lib/dashboard';
+import { ENGAGEMENT_PARTS, METRICS, REAL_ENGAGEMENT, engagementTotalSql, metricSelect, sumNullable, isMetricKey, type MetricKey } from '../lib/dashboard';
 import { SYSTEM_PROMPT } from '../lib/agent';
 import { metricValue, buildAchados, type TotalsLite, type DemoRow, type GeoRow } from '../lib/dashboardInsights';
 import { EXPORT_COLUMNS, type ExportRow } from '../lib/dashboardExport';
 
 const zParts = { reactions: 0, comments: 0, shares: 0, saves: 0, new_followers: 0 };
 
-// interactions_real: reactions + comments + shares + saves + new_followers. likes fica de fora.
+// interactions_real: reactions + comments + shares + saves + new_followers.
 assert.deepEqual(ENGAGEMENT_PARTS.map((p) => p.key), ['reactions', 'comments', 'shares', 'saves', 'new_followers']);
+assert.equal(ENGAGEMENT_PARTS[0]!.label, 'Reações');
 assert.equal(
   REAL_ENGAGEMENT,
   'SUM(COALESCE(reactions, 0) + COALESCE(comments, 0) + COALESCE(shares, 0) + COALESCE(saves, 0) + COALESCE(new_followers, 0))',
 );
-assert.doesNotMatch(REAL_ENGAGEMENT, /\blikes\b/);
+assert.equal(engagementTotalSql('gold_platforms_campaigns'), REAL_ENGAGEMENT);
+assert.equal(engagementTotalSql('gold_campaigns_classified'), 'SUM(interactions_real)');
+assert.equal(engagementTotalSql('gold_regions_classified'), 'SUM(interactions_real)');
+assert.equal(engagementTotalSql('gold_age_gender_classified'), 'SUM(interactions_real)');
+assert.match(metricSelect('gold_regions_classified'), /SUM\(interactions_real\) AS engagement/);
+assert.match(metricSelect('gold_regions_classified'), /CASE WHEN platform = 'kwai' THEN new_followers/);
+assert.match(metricSelect('gold_age_gender_classified'), /CASE WHEN platform = 'kwai' THEN new_followers/);
+assert.match(metricSelect('gold_platforms_campaigns'), /SUM\(new_followers\) AS new_followers/);
+assert.doesNotMatch(metricSelect('gold_platforms_campaigns'), /CASE WHEN platform = 'kwai'/);
+assert.equal(sumNullable(null, null), null);
+assert.equal(sumNullable(null, 4), 4);
+assert.equal(sumNullable(1, 2), 3);
 assert.match(SYSTEM_PROMPT, /SUM\(interactions_real\)/);
 assert.match(SYSTEM_PROMPT, /COALESCE\(reactions, 0\) \+ COALESCE\(comments, 0\) \+ COALESCE\(shares, 0\)/);
 assert.match(SYSTEM_PROMPT, /COALESCE\(saves, 0\) \+ COALESCE\(new_followers, 0\)/);
-assert.doesNotMatch(SYSTEM_PROMPT, /SUM\(likes/);
 assert.match(SYSTEM_PROMPT, /NUNCA diga que Meta ou TikTok teve zero seguidores/);
+assert.match(SYSTEM_PROMPT, /"—"/);
 const row: TotalsLite = { cost: 100, impressions: 1000, reach: 500, clicks: 50, videoViews: 200, engagement: 40 };
 
 // ── fórmulas ──
