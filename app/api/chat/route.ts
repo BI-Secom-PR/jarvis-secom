@@ -12,6 +12,7 @@ import { generateExport, MIME, type ChartSpec, type ExportFormat } from '@/lib/e
 import { retrieveSimilarExamples } from '@/lib/rag';
 import { ownedChatSession, recordQuery, lastQueriesBlock } from '@/lib/chatQueries';
 import { sseResponse } from '@/lib/sse';
+import { DROPPED_METRIC_ERROR, sqlSelectsDroppedGoldMetric } from '@/lib/goldSql';
 
 // Ollama-cloud Gemma with the multi-step SQL tool loop routinely runs past
 // Vercel's default function duration; the platform then kills the function
@@ -40,6 +41,7 @@ const EXPORT_ROW_CAP = 50_000;
 async function executeSql(sql_query: string): Promise<Record<string, unknown>[]> {
   if (!SAFE_QUERY.test(sql_query) || BLOCKED_PATTERNS.test(sql_query))
     throw new Error('Only SELECT queries on airbyte_secom are allowed.');
+  if (sqlSelectsDroppedGoldMetric(sql_query)) throw new Error(DROPPED_METRIC_ERROR);
   console.log('[SQL]', sql_query);
   const pool = getPool();
   const [rows] = await pool.query(sql_query);

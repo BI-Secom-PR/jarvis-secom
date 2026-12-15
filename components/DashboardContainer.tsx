@@ -11,7 +11,7 @@ import HudCorners from "./HudCorners";
 import SearchableSelect from "./SearchableSelect";
 import ThemeToggle from "./ThemeToggle";
 import { postJson } from "@/lib/fetchUtils";
-import { AGE_ORDER, ENGAGEMENT_PARTS, GENDERS, GENDER_LABEL, METRICS, networkLabel, platformLabel, type EngagementPartKey, type MetricKey, isRateKey, RANK_MIN_IMPRESSIONS,
+import { AGE_ORDER, ENGAGEMENT_PARTS, GENDERS, GENDER_LABEL, METRICS, networkLabel, platformLabel, sumNullable, type EngagementPartKey, type MetricKey, isRateKey, RANK_MIN_IMPRESSIONS,
 } from "@/lib/dashboard";
 import { BLOCOS, buildAchados, kpiDeltaLabel, type AlvoRow, type Bloco, type FocoDim, type Referencia } from "@/lib/dashboardInsights";
 import { PRESET_DAYS, parsePrefs, prefsKey, type Prefs } from "@/lib/dashboardPrefs";
@@ -23,7 +23,7 @@ type EngMode = "total" | "partes";
 type Leitura = { bloco: Bloco; frase: string };
 
 type Totals = { cost: number; impressions: number; reach: number; clicks: number; videoViews: number; engagement: number }
-  & Record<EngagementPartKey, number>;
+  & Record<EngagementPartKey, number | null>;
 type Row = Totals & { platform: string; network: string; nome: string;
   p25: number; p50: number; p75: number; p95: number; p100: number; completions: number };
 
@@ -96,7 +96,11 @@ const dash = "—";
 /** Componentes com algum valor na janela filtrada. Reações só vêm do Facebook e
  *  salvos de Facebook + Pinterest — sem esse filtro a maioria dos recortes
  *  carregaria duas séries e duas colunas cravadas em zero. */
-const activeParts = (rows: Totals[]) => ENGAGEMENT_PARTS.filter((p) => rows.some((r) => r[p.key] > 0));
+const activeParts = (rows: Totals[]) => ENGAGEMENT_PARTS.filter((p) => rows.some((r) => (r[p.key] ?? 0) > 0));
+/** new_followers NULL = não reportado (traço). 0 reportado continua 0. As outras partes usam traço no zero. */
+const fmtPart = (key: EngagementPartKey, v: number | null) =>
+  key === "new_followers" ? (v == null ? dash : nf(v)) : (v ? nf(v) : dash);
+const partNum = (v: number | null) => v ?? 0;
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 /** Colunas somáveis da tabela — razão (CPM, CTR…) se recalcula do total, não se soma. */
@@ -109,7 +113,7 @@ const zeroRow = (): Row => ({
   platform: "", network: "", nome: "",
   cost: 0, impressions: 0, reach: 0, clicks: 0, videoViews: 0, engagement: 0,
   p25: 0, p50: 0, p75: 0, p95: 0, p100: 0, completions: 0,
-  ...(Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, 0])) as Record<EngagementPartKey, number>),
+  ...(Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, p.key === "new_followers" ? null : 0])) as Record<EngagementPartKey, number | null>),
 });
 
 // ── Ordenação por cabeçalho: desc → asc → padrão (null) ──
@@ -147,6 +151,7 @@ function perfValue(r: Row, key: string): number | string {
     case "vtr": return div(r.videoViews, r.impressions);
     default: {
       const v = r[key as keyof Totals | "p25" | "p50" | "p75" | "p95" | "p100" | "completions"];
+      if (v == null) return NaN;
       return DASH_WHEN_ZERO.has(key) && !v ? NaN : v;
     }
   }
@@ -434,7 +439,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const kpis = useMemo(() => {
     if (!totals) return [];
     const prev = data?.previous ?? null;
-    const defs: { label: string; value: string; key: keyof Totals }[] = [
+    const defs: { label: string; value: string; key: "cost" | "impressions" | "reach" | "clicks" | "videoViews" | "engagement" }[] = [
       { label: "Investimento", value: brl(totals.cost), key: "cost" },
       { label: "Impressões", value: nf(totals.impressions), key: "impressions" },
       { label: "Alcance", value: nf(totals.reach), key: "reach" },
@@ -490,17 +495,17 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
     const parts = engMode === "partes" ? activeParts(daily) : [];
     // Cada tipo sai do zero, NÃO empilhado. Empilhando, a curva de cima ficava
     // desenhada na soma acumulada com a cor da série menor — num dia de 2.858
-    // curtidas e 26 compartilhamentos as duas curvas saíam a 26 de distância e
+    // reações e 26 compartilhamentos as duas curvas saíam a 26 de distância e
     // o "Compart." aparecia colado no total. Do zero, cada uma marca o seu valor.
     if (parts.length) return {
       type: "line",
       title: "Engajamento por tipo",
       labels,
-      datasets: parts.map((p) => ({ label: p.label, data: daily.map((r) => r[p.key]) })),
+      datasets: parts.map((p) => ({ label: p.label, data: daily.map((r) => partNum(r[p.key])) })),
     };
     return {
       type: "area",
-      title: "Engajamento (curtidas + comentários + compart. + reações + salvos)",
+      title: "Engajamento (reações + comentários + compart. + salvos + seguidores)",
       labels,
       datasets: [{ label: "Engajamento", data: daily.map((r) => r.engagement) }],
     };
@@ -545,7 +550,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
       labels: [...faixas],
       datasets: parts.map((p) => ({
         label: p.label,
-        data: faixas.map((f) => rows.filter((r) => r.faixa === f).reduce((s, r) => s + r[p.key], 0)),
+        data: faixas.map((f) => rows.filter((r) => r.faixa === f).reduce((s, r) => s + partNum(r[p.key]), 0)),
       })),
     };
     return {
@@ -691,15 +696,20 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const tableRows = rankAtual?.rows ?? localRows;
   const regiaoSorted = useMemo(() => sortRows(regiaoRows, regSort, (r, k) =>
     k === "uf" ? r.uf : k === "estado" ? r.estado : k === "value" ? r.value
-      : (r[k as EngagementPartKey] || NaN)), [regiaoRows, regSort]);
+      : (k === "new_followers"
+          ? (r.new_followers == null ? NaN : r.new_followers)
+          : ((r[k as EngagementPartKey] ?? 0) || NaN))), [regiaoRows, regSort]);
   // Comentários fica sempre na tabela (traço quando a plataforma não reporta); as demais
   // partes só aparecem no modo Discriminado e se tiverem valor na janela.
   const tableParts = ENGAGEMENT_PARTS.filter((p) =>
-    p.key === "comments" || (engMode === "partes" && tableRows.some((r) => r[p.key] > 0)));
+    p.key === "comments" || (engMode === "partes" && tableRows.some((r) => (r[p.key] ?? 0) > 0)));
   // Linha de total: soma das linhas MOSTRADAS (a tabela é cortada nas 50 maiores),
   // com as razões recalculadas dos somatórios — média de médias não é o CPM.
   const tableTotal = tableRows.reduce((a, r) => {
-    for (const k of SUMMABLE) a[k] += r[k];
+    for (const k of SUMMABLE) {
+      if (k === "new_followers") a.new_followers = sumNullable(a.new_followers, r.new_followers);
+      else (a[k] as number) = (a[k] as number) + ((r[k] as number) ?? 0);
+    }
     return a;
   }, zeroRow());
   // Plataformas que não reportam a métrica escolhida (ex.: Kwai não tem alcance): sem o
@@ -1098,7 +1108,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{pct(div(r.clicks, r.impressions) * 100)}</td>
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{nf(r.engagement)}</td>
                           {tableParts.map((p) => (
-                            <td key={p.key} className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{r[p.key] ? nf(r[p.key]) : dash}</td>
+                            <td key={p.key} className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{fmtPart(p.key, r[p.key])}</td>
                           ))}
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{r.engagement ? brl(div(r.cost, r.engagement)) : dash}</td>
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{pct(div(r.engagement, r.impressions) * 100)}</td>
@@ -1138,7 +1148,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{pct(div(tableTotal.clicks, tableTotal.impressions) * 100)}</td>
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{nf(tableTotal.engagement)}</td>
                           {tableParts.map((p) => (
-                            <td key={p.key} className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{tableTotal[p.key] ? nf(tableTotal[p.key]) : dash}</td>
+                            <td key={p.key} className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{fmtPart(p.key, tableTotal[p.key])}</td>
                           ))}
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{tableTotal.engagement ? brl(div(tableTotal.cost, tableTotal.engagement)) : dash}</td>
                           <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">{pct(div(tableTotal.engagement, tableTotal.impressions) * 100)}</td>
@@ -1162,7 +1172,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                       ? `${nf(tableRows.length)} primeiras linhas pela coluna ordenada, considerando todos os ${nf(tCount ?? 0)} ${tLabel[1]}${isRateKey(perfSort!.key) ? ` com ao menos ${nf(RANK_MIN_IMPRESSIONS)} impressões` : ""}.`
                       : `${rankAtual ? "Falha ao buscar o ranking: a ordem abaixo vale só para estas linhas. " : ""}${byNetwork
                           ? `${nf(tableRows.length)} linhas (${tLabel[0].toLowerCase()} × rede), as maiores por investimento`
-                          : `Os ${Math.min(tableRows.length, data?.limit ?? 50)} maiores por investimento`}, de ${nf(tCount ?? 0)} ${tLabel[1]}.`} Engajamento = curtidas + comentários + compartilhamentos + reações + salvos. Quartis e “completa” são contagens: 25–100% vêm de Meta, TikTok, GloboAds, Pinterest e Amazon, 95% só da Meta, e “completa” só de Kwai e LinkedIn — um traço significa que a plataforma não reporta.`}
+                          : `Os ${Math.min(tableRows.length, data?.limit ?? 50)} maiores por investimento`}, de ${nf(tCount ?? 0)} ${tLabel[1]}.`} Engajamento = reações + comentários + compartilhamentos + salvos + seguidores. Seguidores não reportados aparecem como traço, nunca como zero; em região, idade e gênero só o Kwai preenche seguidores — totais de Meta e TikTok ficam nesta aba de campanhas. Quartis e “completa” são contagens: 25–100% vêm de Meta, TikTok, GloboAds, Pinterest e Amazon, 95% só da Meta, e “completa” só de Kwai e LinkedIn — um traço significa que a plataforma não reporta.`}
                 </div>
               </section>
             </>
@@ -1180,6 +1190,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
               <p className="text-[11px] text-ink-3">
                 As faixas são normalizadas: Kwai reporta 25 a 36 / 37 a 50 / 50+ e o TikTok 55 a 100, então os
                 limites 34/44/55 são aproximados nessas plataformas. Só Meta, Google, TikTok e Kwai reportam idade e gênero.
+                Seguidores neste recorte só vêm do Kwai; um traço não é zero. Totais de Meta e TikTok ficam na aba Campanhas.
               </p>
             </>
           )}
@@ -1227,7 +1238,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                               <td className="px-3 py-2.5 text-ink">{r.estado}</td>
                               <td className="px-3 py-2.5 text-right tabular-nums">{fmtMetric(r.value, metric)}</td>
                               {regiaoParts.map((p) => (
-                                <td key={p.key} className="px-3 py-2.5 text-right tabular-nums">{r[p.key] ? nf(r[p.key]) : dash}</td>
+                                <td key={p.key} className="px-3 py-2.5 text-right tabular-nums">{fmtPart(p.key, r[p.key])}</td>
                               ))}
                               <td className="px-3 py-2.5 pr-4 md:pr-6">
                                 <span className="flex items-center gap-2">
@@ -1256,7 +1267,8 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
               <Observacoes items={analise} onShow={pedirAnalise} loading={aiLoading} ia={!!aiInsights} foco={foco} />
               <p className="text-[11px] text-ink-3">
                 Só Meta, Google, TikTok, Kwai e Amazon reportam região. Alcance e visualizações costumam vir zerados
-                nesse grão — prefira impressões, cliques ou CTR aqui.
+                nesse grão — prefira impressões, cliques ou CTR aqui. Seguidores neste recorte só vêm do Kwai;
+                um traço não é zero. Totais de Meta e TikTok ficam na aba Campanhas.
               </p>
             </>
           )}

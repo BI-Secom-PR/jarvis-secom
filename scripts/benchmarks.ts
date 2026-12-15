@@ -6,7 +6,7 @@
 //   • razões SUM/SUM — nunca média de taxas diárias;
 //   • CPV, VTR e VTRc só sobre linhas que reportam o dado (views>0 / p100>0 / completions>0),
 //     porque zero = a plataforma não reporta, não é fracasso; CPM, CPC e CTR sobre todas;
-//   • CPE = custo / interactions_real — nunca `likes` (legado) nem a coluna `engagements`;
+//   • CPE = custo / interactions_real — nunca a coluna `engagements`;
 //   • Kwai: video_views. LinkedIn: CPV e VTRc por video_completions, VTR(2s) por video_views;
 //   • Amazon e LinkedIn: só linhas em BRL. Pinterest vem como 'USD' mas o valor já é BRL;
 //   • faixas = P25–P75 do KPI por campanha, só campanhas com 1 Mi+ de impressões.

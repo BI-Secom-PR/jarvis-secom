@@ -30,7 +30,7 @@ for (const v of [3, 7, 42, 137, 999, 1000, 2884, 80_283_474, 171_711_414]) {
   }
 }
 
-// O caso da imagem: 2.858 curtidas + 26 compart. empilhados.
+// O caso da imagem: 2.858 reações + 26 compart. empilhados.
 assert.deepEqual(ticks(niceAxisMax(2884)), ['750', '1,5 k', '2,3 k', '3 k']);
 
 // Taxas continuam com casa decimal — só o eixo de contagem é que é inteiro.

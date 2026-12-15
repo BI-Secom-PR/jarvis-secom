@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getPool, isTransientDbError, resetPool } from '@/lib/mysql';
 import {
-  buildWhere, previousWindow, METRIC_SELECT, VIDEO_SELECT,
+  buildWhere, previousWindow, metricSelect, VIDEO_SELECT,
   AGE_BUCKET_SQL, GRAIN_SQL, isGranularity, UF_BY_NAME, HAS_DELIVERY, fromTable,
-  ENGAGEMENT_PARTS, withBuyingCampaigns, tableOrder,
+  ENGAGEMENT_PARTS, withBuyingCampaigns, tableOrder, sumNullable,
   type DashboardFilters, type Granularity, type EngagementPartKey,
 } from '@/lib/dashboard';
 import { withCampaignNames } from '@/lib/campaignGroups';
@@ -16,19 +16,24 @@ const TABLE_LIMIT = 50;
 /** Quantas linhas a tabela de ranking pode pedir (o seletor da UI). */
 const LIMIT_OPTIONS = [50, 100, 200, 300, 500];
 
-/** mysql2 hands DECIMAL/BIGINT back as strings — coerce once, at the edge. */
+/** mysql2 hands DECIMAL/BIGINT back as strings — coerce once, at the edge.
+ *  new_followers fica null: NULL no gold é "não reportado", não zero. */
 const n = (v: unknown): number => (v == null ? 0 : Number(v));
+const nOrNull = (v: unknown): number | null => (v == null || v === '' ? null : Number(v));
 
 /** Todo filtro de dimensão chega como lista de strings; nada além disso entra. */
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [];
 
 type Totals = { cost: number; impressions: number; reach: number; clicks: number; videoViews: number; engagement: number }
-  & Record<EngagementPartKey, number>;
+  & Record<EngagementPartKey, number | null>;
 const totalsOf = (r: Record<string, unknown> | undefined): Totals => ({
   cost: n(r?.cost), impressions: n(r?.impressions), reach: n(r?.reach),
   clicks: n(r?.clicks), videoViews: n(r?.video_views), engagement: n(r?.engagement),
-  ...(Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [p.key, n(r?.[p.key])])) as Record<EngagementPartKey, number>),
+  ...(Object.fromEntries(ENGAGEMENT_PARTS.map((p) => [
+    p.key,
+    p.key === 'new_followers' ? nOrNull(r?.[p.key]) : n(r?.[p.key]),
+  ])) as Record<EngagementPartKey, number | null>),
 });
 
 type Video = { p25: number; p50: number; p75: number; p95: number; p100: number; completions: number };
@@ -46,7 +51,10 @@ function collapse<T extends Totals>(rows: T[], keys: (keyof T & string)[]): T[] 
     const k = keys.map((x) => String(r[x])).join('|');
     const cur = map.get(k);
     if (!cur) { map.set(k, { ...r }); continue; }
-    for (const m of TOTAL_KEYS) cur[m] += r[m];
+    for (const m of TOTAL_KEYS) {
+      if (m === 'new_followers') cur.new_followers = sumNullable(cur.new_followers, r.new_followers);
+      else (cur[m] as number) = (cur[m] as number) + (r[m] as number);
+    }
   }
   return [...map.values()];
 }
@@ -120,7 +128,7 @@ export async function POST(req: NextRequest) {
       const rowsOf = (res: [unknown, ...unknown[]]) => res[0] as Record<string, unknown>[];
       // Campanhas do recorte da aba (mesma tabela e WHERE): a leitura aponta quais têm tração.
       const campSql = (table: string, ww: { sql: string }) =>
-        `SELECT platform, campaign_name, ${METRIC_SELECT} FROM ${table} WHERE ${ww.sql}
+        `SELECT platform, campaign_name, ${metricSelect(table)} FROM ${table} WHERE ${ww.sql}
           GROUP BY platform, campaign_name HAVING ${HAS_DELIVERY}
           ORDER BY SUM(cost) DESC LIMIT ${TABLE_LIMIT}`;
       const campRows = (res: [unknown, ...unknown[]]) => rowsOf(res).map((r) => ({
@@ -131,12 +139,12 @@ export async function POST(req: NextRequest) {
         // The crossed table is the only place age and gender coexist —
         // gold_platforms_age and _gender each collapse the other dimension.
         const sql = (ww: { sql: string }) =>
-          `SELECT platform, ${AGE_BUCKET_SQL} AS faixa, gender, ${METRIC_SELECT}
+          `SELECT platform, ${AGE_BUCKET_SQL} AS faixa, gender, ${metricSelect(T_AGE)}
              FROM ${T_AGE} WHERE ${ww.sql}
             GROUP BY platform, faixa, gender`;
         // Público-alvo declarado no nome da campanha: só a view classificada o traz (a base
         // não tem), então esta consulta lê sempre a view — superset, mesmas linhas.
-        const alvoSql = `SELECT target_age, target_gender, ${AGE_BUCKET_SQL} AS faixa, gender, ${METRIC_SELECT}
+        const alvoSql = `SELECT target_age, target_gender, ${AGE_BUCKET_SQL} AS faixa, gender, ${metricSelect('gold_age_gender_classified')}
              FROM gold_age_gender_classified WHERE ${wDim.sql}
             GROUP BY target_age, target_gender, faixa, gender`;
         const [cur, prv, ref, alvo, camp] = await Promise.all([
@@ -167,7 +175,7 @@ export async function POST(req: NextRequest) {
       }
 
       const sql = (ww: { sql: string }) =>
-        `SELECT platform, region_name, ${METRIC_SELECT}
+        `SELECT platform, region_name, ${metricSelect(T_REG)}
            FROM ${T_REG} WHERE ${ww.sql}
           GROUP BY region_name, platform`;
       const [cur, prv, ref, camp] = await Promise.all([
@@ -199,13 +207,13 @@ export async function POST(req: NextRequest) {
     const rank = body.rank as { mode?: unknown; key?: unknown; dir?: unknown } | undefined;
     if (rank) {
       const dim = rank.mode === 'anuncio' ? 'ad_name' : rank.mode === 'conjunto' ? 'ad_group_name' : 'campaign_name';
-      const order = tableOrder(rank.key, rank.dir, dim);
+      const order = tableOrder(rank.key, rank.dir, dim, T_CAMP);
       if (!order || (rank.key === 'network' && !byNetwork)) {
         return NextResponse.json({ error: 'Ordenação inválida' }, { status: 400 });
       }
       const net = byNetwork ? 'network, ' : '';
       const [res] = await pool.query(
-        `SELECT ${net}platform, ${dim}, ${METRIC_SELECT}, ${VIDEO_SELECT}
+        `SELECT ${net}platform, ${dim}, ${metricSelect(T_CAMP)}, ${VIDEO_SELECT}
            FROM ${T_CAMP} WHERE ${w.sql}
           GROUP BY ${net}platform, ${dim}
          HAVING (${HAS_DELIVERY}) AND SUM(impressions) >= ${order.minImpressions}
@@ -231,17 +239,17 @@ export async function POST(req: NextRequest) {
     // (connectionLimit is 10 and the filters route shares it).
     const [totalsRes, prevRes, dailyRes] = await Promise.all([
       pool.query(
-        `SELECT ${METRIC_SELECT}, COUNT(DISTINCT CASE WHEN ${HAS_DELIVERY} THEN campaign_name END) AS campaigns,
+        `SELECT ${metricSelect(T_CAMP)}, COUNT(DISTINCT CASE WHEN ${HAS_DELIVERY} THEN campaign_name END) AS campaigns,
                 COUNT(DISTINCT CASE WHEN ${HAS_DELIVERY} THEN ad_id END) AS ads,
                 COUNT(DISTINCT CASE WHEN ${HAS_DELIVERY} THEN CONCAT(campaign_id, '|', ad_group_id) END) AS ad_groups
            FROM ${T_CAMP} WHERE ${w.sql}`,
         w.params
       ),
       wPrev
-        ? pool.query(`SELECT ${METRIC_SELECT} FROM ${T_CAMP} WHERE ${wPrev.sql}`, wPrev.params)
+        ? pool.query(`SELECT ${metricSelect(T_CAMP)} FROM ${T_CAMP} WHERE ${wPrev.sql}`, wPrev.params)
         : Promise.resolve([[]] as unknown as [Record<string, unknown>[]]),
       pool.query(
-        `SELECT ${GRAIN_SQL[gran]} AS bucket, ${METRIC_SELECT}
+        `SELECT ${GRAIN_SQL[gran]} AS bucket, ${metricSelect(T_CAMP)}
            FROM ${T_CAMP} WHERE ${w.sql}
           GROUP BY bucket ORDER BY bucket`,
         w.params
@@ -252,7 +260,7 @@ export async function POST(req: NextRequest) {
     // plataforma; sem ela, `network` some do SELECT e do GROUP BY.
     const net = byNetwork ? 'network, ' : '';
     const tableSql = (dim: string) =>
-      `SELECT ${net}platform, ${dim}, ${METRIC_SELECT}, ${VIDEO_SELECT}
+      `SELECT ${net}platform, ${dim}, ${metricSelect(T_CAMP)}, ${VIDEO_SELECT}
          FROM ${T_CAMP} WHERE ${w.sql}
         GROUP BY ${net}platform, ${dim} HAVING ${HAS_DELIVERY}
         ORDER BY SUM(cost) DESC LIMIT ${tableLimit}`;
@@ -272,14 +280,14 @@ export async function POST(req: NextRequest) {
         ? buildWhere(await resolve({ ...f, platform: [], network: [] }))
         : null;
     const redeSql = (ww: { sql: string }) =>
-      `SELECT platform, network, ${METRIC_SELECT} FROM ${T_CAMP} WHERE ${ww.sql}
+      `SELECT platform, network, ${metricSelect(T_CAMP)} FROM ${T_CAMP} WHERE ${ww.sql}
         GROUP BY platform, network HAVING ${HAS_DELIVERY}`;
     const none = Promise.resolve([[]] as unknown as [Record<string, unknown>[]]);
     const [redeRes, prevRedeRes, refRes] = await Promise.all([
       pool.query(redeSql(w), w.params),
       wPrev ? pool.query(redeSql(wPrev), wPrev.params) : none,
       wRef
-        ? pool.query(`SELECT platform, ${METRIC_SELECT} FROM ${T_CAMP} WHERE ${wRef.sql} GROUP BY platform`, wRef.params)
+        ? pool.query(`SELECT platform, ${metricSelect(T_CAMP)} FROM ${T_CAMP} WHERE ${wRef.sql} GROUP BY platform`, wRef.params)
         : none,
     ]);
     const redeRows = (res: [unknown, ...unknown[]]) => (res[0] as Record<string, unknown>[]).map((r) => ({
@@ -290,7 +298,15 @@ export async function POST(req: NextRequest) {
     const previousByPlatform = [...new Set(previousByRede.map((r) => r.platform))].map((platform) => {
       const rs = previousByRede.filter((r) => r.platform === platform);
       const keys = Object.keys(rs[0]!).filter((k) => k !== 'platform' && k !== 'network') as (keyof Totals)[];
-      return { platform, ...Object.fromEntries(keys.map((k) => [k, rs.reduce((acc, r) => acc + r[k], 0)])) };
+      return {
+        platform,
+        ...Object.fromEntries(keys.map((k) => [
+          k,
+          k === 'new_followers'
+            ? rs.reduce((acc, r) => sumNullable(acc, r.new_followers), null as number | null)
+            : rs.reduce((acc, r) => acc + Number(r[k] ?? 0), 0),
+        ])),
+      };
     });
 
     const totalsRow = (totalsRes[0] as Record<string, unknown>[])[0];

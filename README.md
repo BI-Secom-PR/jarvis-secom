@@ -195,13 +195,23 @@ npm run db:seed
 
 ---
 
+## Gold engagement
+
+Engagement on the gold layer is **engajamento real**:
+
+`COALESCE(reactions, 0) + COALESCE(comments, 0) + COALESCE(shares, 0) + COALESCE(saves, 0) + COALESCE(new_followers, 0)`
+
+On `gold_campaigns_classified`, `gold_regions_classified` and `gold_age_gender_classified`, query the existing `interactions_real` column instead of recomputing that sum. `reactions` is the post-level reaction count and is labeled **Reações** in the dashboard. `new_followers` and `profile_visits` are `BIGINT NULL`: NULL means "not reported" (display "—", never 0). Breakdowns fill those two columns for Kwai only.
+
+This build is valid **before and after** `DROP COLUMN` of the legacy engagement column on the five `gold_platforms_*` tables. Queries name the columns they need, do not `SELECT *` in order to read that column, and do not reject a row just because the extra column is still present. Deploy this version first; run the DROP only after it is in production.
+
 ## Dashboard
 
 `/dashboard` — media performance over the gold layer, three tabs (`campanhas` / `demografia` / `região`):
 
 - Multi-select faceted filters (OR within a filter, AND across): platform, network, campaign group, theme (eixo), buying type (CPM/CPC/CPV/CPE) and more
 - Campaign groups: editable text rules (`TERMO [+ TERMO] => Rótulo`) via an admin-only modal, stored in `app_settings`
-- Derived metrics in the selector (CPC, CPV, CPE, VTR, engagement rate); engagement is `interactions_real` (reactions + comments + shares + saves + new followers — never legacy `likes` or the raw `engagements` column)
+- Derived metrics in the selector (CPC, CPV, CPE, VTR, engagement rate); engagement is `interactions_real` on the `*_classified` views, defined as `COALESCE(reactions,0)+COALESCE(comments,0)+COALESCE(shares,0)+COALESCE(saves,0)+COALESCE(new_followers,0)`. The reactions column is labeled Reações. `new_followers` and `profile_visits` are BIGINT NULL: NULL means the platform did not report the metric and is shown as "—", never 0. On region and age/gender breakdowns only Kwai fills them; Meta and TikTok totals come from `gold_campaigns_classified`. Do not use the raw `engagements` column.
 - Period shortcuts (7/14/30/90 days), choropleth map with zoom/pan, impressions scatter, video block in the table
 - **Pacing**: cards with editable budgets (`/api/dashboard/budgets`, `/api/dashboard/pacing`), per-campaign and per-ad-group detail, bar colours by progress
 - Ad account / agency filter; a warning (red) when a platform doesn't report the selected metric in the age/gender and region tabs

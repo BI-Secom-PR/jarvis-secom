@@ -116,6 +116,16 @@ The "ML" here is the embedding model for RAG retrieval — small, fast, runs on 
 
 ---
 
+## Gold engagement (December 2026)
+
+Engagement in prompts, the dashboard and `performance_rules.md` is `interactions_real` on the `*_classified` views:
+
+`COALESCE(reactions,0) + COALESCE(comments,0) + COALESCE(shares,0) + COALESCE(saves,0) + COALESCE(new_followers,0)`
+
+`reactions` is shown as Reações. `new_followers` and `profile_visits` are BIGINT NULL (display "—", never 0). Region, age and gender breakdowns fill them for Kwai only; Meta and TikTok totals come from `gold_campaigns_classified`.
+
+The application does not select the legacy gold engagement column. The same build works before and after that column is dropped: deploy first, then DROP.
+
 ## Key Principle
 
 > Gemma 4 is already capable of the analysis the framework demands — it just doesn't have the right context. Fixing the prompt and adding RAG with embeddings gets 80% of the intelligence gain with 10% of the effort of fine-tuning.

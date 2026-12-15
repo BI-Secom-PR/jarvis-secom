@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getPool, isTransientDbError, resetPool } from '@/lib/mysql';
 import {
-  buildWhere, METRIC_SELECT, VIDEO_SELECT, AGE_BUCKET_SQL,
+  buildWhere, metricSelect, VIDEO_SELECT, AGE_BUCKET_SQL,
   UF_BY_NAME, HAS_DELIVERY, fromTable, platformLabel, GENDER_LABEL, withBuyingCampaigns,
   type DashboardFilters,
 } from '@/lib/dashboard';
@@ -22,6 +22,7 @@ export const maxDuration = 60;
 const EXPORT_LIMIT = 20_000;
 
 const n = (v: unknown): number => (v == null ? 0 : Number(v));
+const nOrNull = (v: unknown): number | null => (v == null || v === '' ? null : Number(v));
 const strs = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [];
 
@@ -37,7 +38,7 @@ const rowOf = (r: Record<string, unknown>): ExportRow => ({
   cost: n(r.cost), impressions: n(r.impressions), reach: n(r.reach), clicks: n(r.clicks),
   video_views: n(r.video_views), engagement: n(r.engagement),
   reactions: n(r.reactions), comments: n(r.comments), shares: n(r.shares),
-  saves: n(r.saves), new_followers: n(r.new_followers),
+  saves: n(r.saves), new_followers: nOrNull(r.new_followers),
   p25: n(r.p25), p50: n(r.p50), p75: n(r.p75), p95: n(r.p95), p100: n(r.p100),
   completions: n(r.completions),
 });
@@ -76,9 +77,9 @@ export async function POST(req: NextRequest) {
     try {
       const w = buildWhere(await withBuyingCampaigns(pool, await withCampaignNames(pool, f, T_CAMP), T_CAMP));
       const [camp, demo, reg] = await Promise.all([
-        pool.query(`SELECT ${METRIC_SELECT}, ${VIDEO_SELECT} FROM ${T_CAMP} WHERE ${w.sql}`, w.params),
-        pool.query(`SELECT ${METRIC_SELECT} FROM ${T_AGE} WHERE ${w.sql}`, w.params),
-        pool.query(`SELECT ${METRIC_SELECT} FROM ${T_REG} WHERE ${w.sql}`, w.params),
+        pool.query(`SELECT ${metricSelect(T_CAMP)}, ${VIDEO_SELECT} FROM ${T_CAMP} WHERE ${w.sql}`, w.params),
+        pool.query(`SELECT ${metricSelect(T_AGE)} FROM ${T_AGE} WHERE ${w.sql}`, w.params),
+        pool.query(`SELECT ${metricSelect(T_REG)} FROM ${T_REG} WHERE ${w.sql}`, w.params),
       ]);
       // As colunas do SELECT já são os nomes das métricas-base; sobra quem somou algo.
       const nonzero = (res: unknown) => {
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
     const w = buildWhere(await withBuyingCampaigns(pool, await withCampaignNames(pool, f, T_CAMP), T_CAMP));
 
     // Mesmas queries do dashboard (app/api/dashboard/data/route.ts), sem o LIMIT da tela.
-    const SEL_CAMP = `${METRIC_SELECT}, ${VIDEO_SELECT}`;
+    const SEL_CAMP = `${metricSelect(T_CAMP)}, ${VIDEO_SELECT}`;
     const campanhasSql = (dims: string) =>
       `SELECT ${dims}, ${SEL_CAMP} FROM ${T_CAMP} WHERE ${w.sql}
         GROUP BY ${dims} HAVING ${HAS_DELIVERY}
@@ -131,13 +132,13 @@ export async function POST(req: NextRequest) {
     }
     if (datasets.includes('demografia')) jobs.push({
       title: DATASETS.demografia.label, ds: ['demografia'],
-      sql: `SELECT ${AGE_BUCKET_SQL} AS faixa, gender, ${METRIC_SELECT}
+      sql: `SELECT ${AGE_BUCKET_SQL} AS faixa, gender, ${metricSelect(T_AGE)}
               FROM ${T_AGE} WHERE ${w.sql}
              GROUP BY faixa, gender ORDER BY SUM(impressions) DESC LIMIT ${EXPORT_LIMIT}`,
     });
     if (datasets.includes('regiao')) jobs.push({
       title: DATASETS.regiao.label, ds: ['regiao'],
-      sql: `SELECT region_name, ${METRIC_SELECT}
+      sql: `SELECT region_name, ${metricSelect(T_REG)}
               FROM ${T_REG} WHERE ${w.sql}
              GROUP BY region_name ORDER BY SUM(impressions) DESC LIMIT ${EXPORT_LIMIT}`,
     });
@@ -152,7 +153,10 @@ export async function POST(req: NextRequest) {
       // usuário tenha marcado por causa de outro conjunto (Meta tem visualização em
       // campanhas e zero em região — a aba Região não leva CPV/VTR).
       const has = new Set<BaseMetric>();
-      for (const r of rows) for (const m of BASE_METRICS) if (r[m] !== 0) has.add(m);
+      for (const r of rows) for (const m of BASE_METRICS) {
+        const v = r[m];
+        if (typeof v === 'number' && v !== 0) has.add(m);
+      }
       const cols = colsOf(job.ds).filter((c) => EXPORT_COLUMNS[c].requires.every((m) => has.has(m)));
       sheets.push({ title: job.title, rows: rows.map((r) => toSheetRow(r, cols)) });
     }
