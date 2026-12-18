@@ -18,7 +18,7 @@ const SYSTEM = `Você converte um pedido em linguagem natural em UM fragmento de
 
 Colunas disponíveis (use SOMENTE estas):
 - comment (texto do comentário), post_message (texto do post do anúncio), title, author
-- platform ('instagram' | 'meta' | 'tiktok'), campaign_name, ad_name
+- platform ('instagram' | 'meta' | 'tiktok' | 'linkedin'), campaign_name, ad_name
 - sentiment ('Positivo' | 'Negativo' | 'Neutro'), sentiment_source ('ai' | 'human')
 - like_count (int), created_time (datetime), object_type ('VIDEO', 'PHOTO', ...)
 

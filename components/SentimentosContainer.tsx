@@ -70,6 +70,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   meta: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
+  linkedin: "LinkedIn",
 };
 const platformLabel = (p: string | null | undefined) =>
   !p ? "—" : PLATFORM_LABELS[p.toLowerCase()] ?? p;
@@ -843,7 +844,7 @@ export default function SentimentosContainer({
                       <td className="px-3 py-3">
                         <p className="text-ink" title={row.comment ?? undefined}>{truncate(row.comment, 200)}</p>
                         <p className="mt-1 text-[11px] text-ink-3">
-                          {row.author ?? "anônimo"} · {row.like_count ?? 0} ♥
+                          {!row.author || row.author.startsWith("urn:li:") ? "anônimo" : row.author} · {row.like_count ?? 0} ♥
                           {row.created_time ? ` · ${new Date(row.created_time).toLocaleDateString("pt-BR")}` : ""}
                         </p>
                       </td>
