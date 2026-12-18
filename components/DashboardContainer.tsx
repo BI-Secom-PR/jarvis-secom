@@ -251,6 +251,8 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   const [metric, setMetric] = useState<MetricKey>("impressoes");
   const [gran, setGran] = useState<Gran>("dia");
   const [tmode, setTmode] = useState<"campanha" | "conjunto" | "anuncio">("campanha");
+  // Nível do scatter (independente da tabela): campanha ou anúncio.
+  const [scatterBy, setScatterBy] = useState<"campanha" | "anuncio">("campanha");
   const [pacingBy, setPacingBy] = useState<"campanha" | "conjunto">("campanha");
   const [engMode, setEngMode] = useState<EngMode>("total");
   // Quebra a tabela por sub-rede: Meta vira Facebook/Instagram, Google vira YouTube/Busca.
@@ -512,7 +514,8 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
   }, [daily, engMode]);
 
   const scatterChart = useMemo<ChartData | null>(() => {
-    const rows = data?.campanhas ?? [];
+    const porAnuncio = scatterBy === "anuncio";
+    const rows = (porAnuncio ? data?.anuncios : data?.campanhas) ?? [];
     if (!rows.length) return null;
     // Eixo x = impressões; só quando a métrica É impressões o x vira investimento
     // (impressões × impressões seria uma diagonal).
@@ -526,7 +529,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
         label: METRICS[metric].label,
         data: rows.map((r) => ({ x: byCost ? r.cost : r.impressions, y: metricValue(r, metric) })),
         meta: rows.map((r) => ({
-          Campanha: r.nome.length > 60 ? r.nome.slice(0, 60) + "…" : r.nome,
+          [porAnuncio ? "Anúncio" : "Campanha"]: r.nome.length > 60 ? r.nome.slice(0, 60) + "…" : r.nome,
           Plataforma: platformLabel(r.platform),
           Investimento: brl(r.cost),
           Impressões: compact(r.impressions),
@@ -534,7 +537,7 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
         })),
       }],
     };
-  }, [data?.campanhas, metric]);
+  }, [data?.campanhas, data?.anuncios, metric, scatterBy]);
 
   const ageChart = useMemo<ChartData | null>(() => {
     const rows = data?.demografia ?? [];
@@ -1017,6 +1020,12 @@ export default function DashboardContainer({ isAdmin = false, userId }: { isAdmi
                 {METRIC_KEYS.map((k) => (
                   <button key={k} className={pill(metric === k)} onClick={() => setMetric(k)}>{METRICS[k].label}</button>
                 ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="font-hud text-[9px] uppercase tracking-[0.2em] text-ink-3">Gráfico por</span>
+                <button className={pill(scatterBy === "campanha")} onClick={() => setScatterBy("campanha")}>Campanha</button>
+                <button className={pill(scatterBy === "anuncio")} onClick={() => setScatterBy("anuncio")}>Anúncio</button>
               </div>
 
               <section className="grid grid-cols-1 lg:grid-cols-2 auto-rows-fr gap-4">
